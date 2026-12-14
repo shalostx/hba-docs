@@ -281,7 +281,7 @@
     shell(doc ? "home" : "new", doc ? `Изменить: ${doc.title}` : t.name, `<div class="card">
       ${doc || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
-      <form id="df"><div class="grid">
+      <form id="df" autocomplete="off"><div class="grid">
       ${t.fields.map((f) => f.type === "list"
         ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span><div class="fl-items" data-list="${f.name}"></div>
             <button type="button" class="btn ghost small fl-add">+ ${e(f.addLabel || "Добавить пункт")}</button></div>`
@@ -308,6 +308,9 @@
         <button type="button" class="btn ghost" id="preview">Предпросмотр</button></div></form></div>
       <div id="out"></div>`);
     const form = document.getElementById("df");
+    // без браузерной истории ввода в полях документов
+    const noHistory = () => form.querySelectorAll("input, textarea").forEach((el) => el.setAttribute("autocomplete", "off"));
+    noHistory();
     // сумма прописью заполняется автоматически, пока её не правили вручную
     t.fields.filter((f) => f.wordsFrom).forEach((f) => {
       let auto = !doc;
@@ -362,6 +365,7 @@
           <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button>`;
         if (f.columns) r.querySelectorAll("input[data-k]").forEach((i) => (i.value = (val && val[i.dataset.k]) || ""));
         else r.querySelector("input").value = val;
+        r.querySelectorAll("input").forEach((el) => el.setAttribute("autocomplete", "off"));
         box.appendChild(r);
         return r;
       };
@@ -466,7 +470,7 @@
     shell("home", doc.title, `<div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать"}</h2><span class="muted">${when}</span></div>
       <div class="row" id="btns">${text ? "" : `<span class="loading">Генерирую страницы…</span>`}</div></div>
       <div class="card forum-card"><div class="card-head"><h2>Пост на форуме</h2>${doc.data._forum ? `<a class="btn small ghost" href="${e(doc.data._forum)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : ""}</div>
-        <form id="ff" class="row"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
+        <form id="ff" class="row" autocomplete="off"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
         <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div></div>
       <div id="out"></div>`);
     document.getElementById("ff").onsubmit = async (ev) => {
