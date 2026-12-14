@@ -16,12 +16,14 @@
     title: (d) => `Постановление ${d.number} — ${d.person_name}`,
     page: { width: "210mm", height: "247mm", padding: "0", pngWidth: 2148 },
     fields: [
+      { name: "action", label: "Действие", type: "select", default: "appoint", required: true,
+        options: [{ value: "appoint", label: "Назначить на должность" }, { value: "release", label: "Освободить от должности" }] },
       { name: "number", label: "Номер (после No.)", type: "text", placeholder: "KA-XXXX", required: true },
       { name: "date", label: "Дата", type: "date", required: true, default: "today" },
-      { name: "person_name", label: "Ник назначаемого", type: "text", placeholder: "Aris Lovelace", required: true },
-      { name: "person_passport", label: "Паспорт назначаемого", type: "text", placeholder: "501500", required: true },
-      { name: "person_position", label: "Должность, на которую назначают", type: "text", placeholder: "Заместитель Главы Коллегии адвокатов", required: true },
-      { name: "dismiss", label: "Уволить? (добавит «с последующим увольнением»)", type: "checkbox", default: false },
+      { name: "person_name", label: "Ник сотрудника", type: "text", placeholder: "Aris Lovelace", required: true },
+      { name: "person_passport", label: "Паспорт сотрудника", type: "text", placeholder: "501500", required: true },
+      { name: "person_position", label: "Должность (на которую назначают или от которой освобождают)", type: "text", placeholder: "Заместитель Главы Коллегии адвокатов", required: true },
+      { name: "dismiss", label: "Уволить? (добавит «с последующим увольнением»)", type: "checkbox", default: false, when: (v) => v.action === "release" },
     ],
     css: `
 .doc-staff_order { font-family: "DocSerif", serif; color: #111; }
@@ -65,7 +67,9 @@
     <div class="main">
       <div class="ttl">Постановление от ${date}.<br>О кадровых изменениях</div>
       <p class="lead">Я, действующий ${position} Штата Сан-Андреас ${e(lawyer.full_name)}, руководствуясь действующей Конституцией Штата Сан-Андреас, а также другими нормативно-правовыми актами Штата Сан-Андреас, заявляю:</p>
-      <p class="sec"><b>Section 1.</b> <i>Резолюция.</i> Назначить ${e(v.person_name)} (н. п. ${e(v.person_passport)}) на должность ${e(v.person_position)}${v.dismiss ? " с последующим увольнением" : ""}.</p>
+      <p class="sec"><b>Section 1.</b> <i>Резолюция.</i> ${v.action === "release"
+        ? `Освободить ${e(v.person_name)} (н. п. ${e(v.person_passport)}) от должности ${e(v.person_position)}${v.dismiss ? " с последующим увольнением" : ""}.`
+        : `Назначить ${e(v.person_name)} (н. п. ${e(v.person_passport)}) на должность ${e(v.person_position)}.`}</p>
       <p class="sec"><b>Section 2.</b> <i>Вступление в силу.</i> Настоящее постановление вступает в законную силу с момента его публикации.</p>
       <p class="sec"><b>Section 3.</b> <i>Ответственность.</i> Контроль за исполнением настоящего постановления оставляю за собой.</p>
     </div>
