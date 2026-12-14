@@ -74,8 +74,11 @@
   async function route() {
     const parts = (location.hash || "#/").slice(1).split("/").filter(Boolean);
     const user = await Store.user();
-    if (location.search.includes("code=")) history.replaceState(null, "", location.pathname + location.hash); // после возврата из Discord
-    if (!user) return viewLogin();
+    // после возврата из Discord: запоминаем ошибку входа (если была) и чистим адрес
+    const q = new URLSearchParams(location.search + "&" + (location.hash.includes("error") ? location.hash.replace(/^#\/?/, "") : ""));
+    const authError = q.get("error_description") || q.get("error");
+    if (q.has("code") || authError) history.replaceState(null, "", location.pathname + (authError ? "" : location.hash));
+    if (!user) return viewLogin(authError);
     try {
       if (!profile) profile = await Store.getProfile();
       [groups, access] = await Promise.all([Store.listGroups(), Store.getTemplateAccess()]);
@@ -97,7 +100,7 @@
   window.addEventListener("hashchange", route);
 
   // ---------- вход ----------
-  function viewLogin() {
+  function viewLogin(authError) {
     $root.innerHTML = `<div class="auth"><div class="card">
       <div class="logo"><span class="logo-mark">H</span><b>HBA Docs</b></div>
       <h1>Добро пожаловать</h1>
@@ -107,9 +110,12 @@
           <button class="btn discord">${DISCORD}Войти через Discord</button></form>`
         : `<button class="btn discord" id="discord">${DISCORD}Войти через Discord</button>`}
     </div></div>`;
+    if (authError) msg(err(`Discord не пустил: ${authError}. Подождите несколько минут и нажмите «Войти» один раз.`));
     const go = async (nick) => {
+      const btn = document.querySelector("button.discord");
+      btn.disabled = true; // защита от повторных нажатий: Discord ограничивает частые входы
       try { await Store.signInDiscord(nick); profile = null; if (Store.demo) route(); }
-      catch (x) { msg(err(x.message)); }
+      catch (x) { btn.disabled = false; msg(err(x.message)); }
     };
     if (Store.demo) document.getElementById("f").onsubmit = (ev) => { ev.preventDefault(); go(ev.target.nick.value); };
     else document.getElementById("discord").onclick = () => go();
@@ -248,7 +254,10 @@
       ${doc || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
       <form id="df"><div class="grid">
-      ${t.fields.map((f) => f.type === "checkbox"
+      ${t.fields.map((f) => f.type === "list"
+        ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span><div class="fl-items" data-list="${f.name}"></div>
+            <button type="button" class="btn ghost small fl-add">+ Добавить пункт</button></div>`
+        : f.type === "checkbox"
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
         : `<label data-field="${f.name}">${e(f.label)}
         ${f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>
@@ -309,23 +318,61 @@
       });
     });
     // поля с условием when(values) показываются только когда нужны; скрытые не проверяются
+    // поле-список: пункты можно добавлять, удалять и переставлять
+    t.fields.filter((f) => f.type === "list").forEach((f) => {
+      const box = form.querySelector(`[data-list="${f.name}"]`);
+      const row = (val = "") => {
+        const r = document.createElement("div");
+        r.className = "fl-row";
+        r.innerHTML = `<span class="fl-n"></span><input type="text" placeholder="${e(f.placeholder || "")}">
+          <button type="button" class="btn ghost small" data-m="up" title="Выше">↑</button>
+          <button type="button" class="btn ghost small" data-m="down" title="Ниже">↓</button>
+          <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button>`;
+        r.querySelector("input").value = val;
+        box.appendChild(r);
+        return r;
+      };
+      const renumber = () => box.querySelectorAll(".fl-row").forEach((r, i, all) => {
+        r.querySelector(".fl-n").textContent = `${i + 1}.`;
+        r.querySelector('[data-m="up"]').disabled = i === 0 || r.closest("[data-field]").hidden;
+        r.querySelector('[data-m="down"]').disabled = i === all.length - 1 || r.closest("[data-field]").hidden;
+      });
+      const start = doc && Array.isArray(doc.data[f.name]) && doc.data[f.name].length ? doc.data[f.name] : [""];
+      start.forEach((x) => row(x));
+      box.addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-m]"); if (!b) return;
+        const r = b.closest(".fl-row");
+        if (b.dataset.m === "up" && r.previousElementSibling) box.insertBefore(r, r.previousElementSibling);
+        if (b.dataset.m === "down" && r.nextElementSibling) box.insertBefore(r.nextElementSibling, r);
+        if (b.dataset.m === "del") { r.remove(); if (!box.children.length) row(); }
+        renumber();
+      });
+      form.querySelector(`[data-field="${f.name}"] .fl-add`).onclick = () => { row().querySelector("input").focus(); renumber(); };
+      box.renumber = renumber;
+      renumber();
+    });
     const toggle = () => {
       const v = values();
       t.fields.filter((f) => f.when).forEach((f) => {
         const show = !!f.when(v);
         form.querySelector(`[data-field="${f.name}"]`).hidden = !show;
-        form.querySelectorAll(`[name="${f.name}"], [data-for="${f.name}"]`).forEach((el) => (el.disabled = !show));
+        form.querySelectorAll(`[data-field="${f.name}"] :is(input, select, button)`).forEach((el) => (el.disabled = !show));
+        const list = form.querySelector(`[data-list="${f.name}"]`); if (list && show) list.renumber();
       });
     };
     form.addEventListener("change", toggle);
     const values = () => Object.fromEntries(t.fields.map((f) => {
       if (f.type === "checkbox") return [f.name, form[f.name].checked];
+      if (f.type === "list") return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] input`)].map((i) => i.value.trim()).filter(Boolean)];
       const v = form[f.name].value.trim();
       return [f.name, f.type === "date" ? HBA.fromDmy(v) : v];
     }));
     const check = () => {
       if (!doc && !complete(profile)) throw new Error("Сначала заполните личный кабинет");
       if (!form.reportValidity()) throw new Error("Заполните все поля");
+      const v = values();
+      const emptyList = t.fields.find((f) => f.type === "list" && f.required && !form.querySelector(`[data-field="${f.name}"]`).hidden && !v[f.name].length);
+      if (emptyList) throw new Error(`Добавьте хотя бы один пункт: ${emptyList.label}`);
       const bad = t.fields.find((f) => f.type === "date" && !form[f.name].disabled && !HBA.fromDmy(form[f.name].value));
       if (bad) throw new Error(`Неверная дата: ${bad.label}. Формат день/месяц/год`);
     };

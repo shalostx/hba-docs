@@ -12,6 +12,7 @@
     { value: "both", label: "Видеофиксация процессуальных действий и личные данные сотрудника" },
     { value: "personal", label: "Только личные данные сотрудника" },
     { value: "video", label: "Только видеофиксация" },
+    { value: "custom", label: "Свой вариант (пункты пишет адвокат)" },
   ];
   // кому направлен запрос личных данных (в дательном падеже)
   const RECIPIENTS = [
@@ -21,9 +22,12 @@
     { value: "Генералу Армии SANG", label: "Генерал Армии SANG" },
     { value: "Директору USSS", label: "Директор USSS" },
     { value: "Начальнику тюрьмы SASPA", label: "Начальник тюрьмы SASPA" },
+    { value: "officer", label: "Сотрудник (отвечает сам)" },
   ];
-  const hasVideo = (v) => v.kind !== "personal";
-  const hasPersonal = (v) => v.kind !== "video";
+  const hasVideo = (v) => v.kind === "both" || v.kind === "video";
+  const hasPersonal = (v) => v.kind === "both" || v.kind === "personal";
+  const isCustom = (v) => v.kind === "custom";
+  const needsRecipient = (v) => hasPersonal(v) || isCustom(v);
   const badge = (s) => { s = String(s || "").trim(); return s.startsWith("[") ? s : `[${s}]`; };
 
   HBA.registerTemplate({
@@ -45,8 +49,9 @@
       { name: "act_date", label: "Дата действий", type: "date", required: true, default: "today", when: hasVideo },
       { name: "time_from", label: "Время действий: с", type: "time", placeholder: "12:21", required: true, when: hasVideo },
       { name: "time_to", label: "Время действий: по", type: "time", placeholder: "12:26", required: true, when: hasVideo },
-      { name: "recipient", label: "Кому направлен запрос личных данных", type: "select", options: RECIPIENTS, default: "Шефу LSPD", required: true, when: hasPersonal },
-      { name: "deputies", label: "Заместители тоже?", type: "checkbox", default: true, when: hasPersonal },
+      { name: "items", label: "Пункты запроса (какую информацию запрашиваете)", type: "list", placeholder: "Например: записи камер наблюдения у здания LSPD за 13.10.2026", required: true, when: isCustom },
+      { name: "recipient", label: "Кому направлен запрос", type: "select", options: RECIPIENTS, default: "Шефу LSPD", required: true, when: needsRecipient },
+      { name: "deputies", label: "Заместители тоже?", type: "checkbox", default: true, when: (v) => needsRecipient(v) && v.recipient !== "officer" },
     ],
     css: `
 .doc-lawyer_request { font-family: "DocSerif", serif; color: #111; }
@@ -92,8 +97,12 @@
           : `Личные данные сотрудника ${officer}: ФИО, данные из государственной базы данных (планшета при наличии такового).`);
         personalRef = `п. ${items.length}`;
       }
+      if (isCustom(v)) (v.items || []).forEach((x) => items.push(e(x)));
+      // адресат: руководитель (и его заместители) или сам сотрудник
+      const target = v.recipient === "officer" ? officer : `${e(v.recipient)}${v.deputies ? " и его заместителям" : ""}`;
       const to = [];
-      if (personalRef) to.push(`Адвокатский запрос о предоставлении личных данных (${personalRef}) направлен ${e(v.recipient)}${v.deputies ? " и его заместителям" : ""}.`);
+      if (isCustom(v)) to.push(`Адвокатский запрос о предоставлении информации (${items.map((_, i) => `п. ${i + 1}`).join(", ")}) направлен ${target}.`);
+      if (personalRef) to.push(`Адвокатский запрос о предоставлении личных данных (${personalRef}) направлен ${target}.`);
       if (videoRef) to.push(`Адвокатский запрос о предоставлении видеофиксации (${videoRef}) направлен ${officer}.`);
       return `<div class="sheet">
   <img class="seal" src="${images.seal}" alt="">

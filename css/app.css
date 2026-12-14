@@ -183,3 +183,13 @@ label.check input { width: 18px; height: 18px; accent-color: var(--blue); margin
 label[hidden] { display: none; }
 .grid > label { min-width: 0; }
 .grid select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+/* поле-список пунктов */
+.field-list { grid-column: 1 / -1; margin-bottom: 14px; font-size: 13px; color: var(--mist); }
+.field-list[hidden] { display: none; }
+.fl-label { display: block; margin-bottom: 6px; }
+.fl-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.fl-row input { flex: 1; min-width: 0; }
+.fl-row .btn { min-width: 36px; justify-content: center; }
+.fl-row .btn:disabled { opacity: 0.35; cursor: default; }
+.fl-n { width: 22px; text-align: right; color: var(--muted); }

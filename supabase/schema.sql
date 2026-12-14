@@ -119,6 +119,16 @@ drop policy if exists "profiles update" on public.profiles;
 create policy "profiles read" on public.profiles for select to authenticated using (id = auth.uid() or public.is_admin());
 create policy "profiles update" on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
 -- свою группу пользователь сам поменять не может: разрешено менять только эти колонки
+-- ============ Права доступа к таблицам ============
+-- В новых проектах Supabase таблицы больше не открываются для сайта автоматически,
+-- поэтому права выдаются явно. Кто что видит и меняет, дальше решают политики RLS.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.groups, public.template_access to authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, delete on public.documents to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on function public.my_level(), public.is_admin(), public.can_use_template(text),
+  public.set_user_group(uuid, text) to authenticated;
 revoke update on public.profiles from authenticated, anon;
 grant update (full_name, passport, phone, discord, signature, title) on public.profiles to authenticated;
 
