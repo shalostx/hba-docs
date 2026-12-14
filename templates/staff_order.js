@@ -16,7 +16,7 @@
     title: (d) => `Постановление ${d.number} — ${d.person_name}`,
     page: { width: "210mm", height: "247mm", padding: "0", pngWidth: 2148 },
     fields: [
-      { name: "number", label: "Номер (после No.)", type: "text", placeholder: "BAR-2582", default: "BAR-", required: true },
+      { name: "number", label: "Номер (после No.)", type: "text", placeholder: "KA-XXXX", required: true },
       { name: "date", label: "Дата", type: "date", required: true, default: "today" },
       { name: "person_name", label: "Ник назначаемого", type: "text", placeholder: "Aris Lovelace", required: true },
       { name: "person_passport", label: "Паспорт назначаемого", type: "text", placeholder: "501500", required: true },

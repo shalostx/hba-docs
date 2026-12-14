@@ -193,3 +193,12 @@ label[hidden] { display: none; }
 .fl-row .btn { min-width: 36px; justify-content: center; }
 .fl-row .btn:disabled { opacity: 0.35; cursor: default; }
 .fl-n { width: 22px; text-align: right; color: var(--muted); }
+
+/* выбор шрифта подписи */
+.sig-fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.sig-font { flex-direction: row; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
+.sig-font:has(input:checked) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sig-font input { accent-color: var(--blue); }
+.sig-font .script { font-size: 30px; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* кнопки сохранения кабинета: отступ от блока подписи */
+.save-row { display: flex; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }

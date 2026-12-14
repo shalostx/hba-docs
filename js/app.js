@@ -24,10 +24,11 @@
   const err = (m) => `<div class="err">${e(m)}</div>`;
   const complete = (p) => p && p.full_name && p.passport && p.phone && p.discord;
   // должность (и приписка в договоре) берётся из группы пользователя (её меняет только admin)
-  // Admin в документах подписывается как Глава Коллегии Адвокатов
-  const posGroup = (id) => groupOf(id === "admin" ? "head" : id);
+  const posGroup = (id) => groupOf(id);
   const lawyerFrom = (p) => ({ full_name: p.full_name, passport: p.passport, phone: p.phone, discord: p.discord, signature: p.signature || "",
     title: posGroup(p.group_id).name_ru || "Адвокат", position: posGroup(p.group_id).name_ru || "", position_en: posGroup(p.group_id).name || "" });
+  // при правке документа роль (должность) обновляется по текущей группе, остальные данные остаются прежними
+  const withRole = (l) => { const n = lawyerFrom(profile); return { ...l, title: n.title, position: n.position, position_en: n.position_en }; };
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const p2 = (n) => String(n).padStart(2, "0");
   const fmtDate = (v) => { const d = new Date(v); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`; };
@@ -83,7 +84,7 @@
       if (!profile) profile = await Store.getProfile();
       [groups, access] = await Promise.all([Store.listGroups(), Store.getTemplateAccess()]);
       const [page, arg] = parts;
-      if (page === "profile") return viewProfile();
+      if (page === "profile") return await viewProfile();
       if (page === "new") return arg ? viewForm(arg) : viewNew();
       if (page === "doc") return parts[2] === "edit" ? await viewEdit(arg) : await viewDoc(arg);
       if (page === "admin" && isAdmin()) {
@@ -156,8 +157,9 @@
   }
 
   // ---------- личный кабинет ----------
-  function viewProfile() {
+  async function viewProfile() {
     const p = profile;
+    const nick = p.discord || p.username || (await Store.discordNick()) || "";
     shell("profile", "Личный кабинет", `<div class="card">
       <div class="card-head"><h2>Данные для документов</h2>${groupPill(p.group_id)}</div>
       <p class="muted" style="margin-top:-6px">Подставляются в документы автоматически.</p><div id="msg"></div>
@@ -165,10 +167,10 @@
         <label>ФИО<input name="full_name" value="${e(p.full_name)}" placeholder="Aris Lovelace" required></label>
         <label>Номер паспорта<input name="passport" value="${e(p.passport)}" placeholder="501500" required></label>
         <label>Телефон<input name="phone" value="${e(p.phone)}" placeholder="823-43-02" required></label>
-        <label>Discord<input name="discord" value="${e(p.discord)}" placeholder="_hizel_" required>
-          <small>В документах: <b id="mail">${e(HBA.discordEmail(p.discord || "username"))}</b></small></label>
+        <label>Discord<input name="discord" value="${e(nick)}" placeholder="_hizel_" required>
+          <small>В документах: <b id="mail">${e(HBA.discordEmail(nick || "username"))}</b></small></label>
         <label>Группа (должность)<input value="${e(groupOf(p.group_id).name)}${groupOf(p.group_id).name_ru ? ` (${e(groupOf(p.group_id).name_ru)})` : ""}" readonly>
-          <small class="muted">Назначает администратор. Используется в постановлениях.</small></label>
+          <small class="muted">Назначает администратор. Название группы — ваша должность в документах.</small></label>
       </div>
       <h2 style="margin-top:8px">Подпись</h2>
       <div class="sig-current" id="sigcur"></div>
@@ -178,11 +180,14 @@
         <label><input type="radio" name="mode" value="draw"> Нарисовать</label>
         <label><input type="radio" name="mode" value="upload"> Загрузить</label>
       </div>
+      <div id="fonts" class="hidden sig-fonts">${HBA.SIGN_FONTS.map((f, i) => `<label class="sig-font">
+          <input type="radio" name="sigfont" value="${f}" ${i === 0 ? "checked" : ""}><span class="script" style="font-family:'${f}'">${e(p.full_name || "Ваше Имя")}</span></label>`).join("")}</div>
       <div id="draw" class="hidden"><canvas id="pad" width="600" height="200"></canvas>
         <button type="button" class="btn ghost small" id="clear">Очистить</button></div>
       <div id="upload" class="hidden"><input type="file" id="file" accept="image/png,image/jpeg">
         <small class="muted">Лучше всего PNG с прозрачным фоном.</small></div>
-      <button class="btn">Сохранить</button></form></div>`);
+      <div class="save-row hidden" id="saverow"><button class="btn">Сохранить</button>
+        <button type="button" class="btn ghost" id="undo">Отменить</button></div></form></div>`);
 
     const showSig = () => {
       document.getElementById("sigcur").innerHTML = profile.signature
@@ -195,7 +200,18 @@
     form.querySelectorAll("input[name=mode]").forEach((r) => (r.onchange = () => {
       document.getElementById("draw").classList.toggle("hidden", form.mode.value !== "draw");
       document.getElementById("upload").classList.toggle("hidden", form.mode.value !== "upload");
+      document.getElementById("fonts").classList.toggle("hidden", form.mode.value !== "font");
     }));
+    // превью шрифтов повторяет введённое ФИО
+    form.full_name.addEventListener("input", () => form.querySelectorAll(".sig-font .script").forEach((el) => (el.textContent = form.full_name.value || "Ваше Имя")));
+    // кнопка «Сохранить» появляется только когда что-то изменили
+    const snap = () => JSON.stringify([form.full_name.value, form.passport.value, form.phone.value, form.discord.value, form.mode.value, form.sigfont.value]);
+    let saved = snap();
+    const changed = () => snap() !== saved || (form.mode.value === "draw" && dirty) || (form.mode.value === "upload" && document.getElementById("file").files.length > 0);
+    const refresh = () => document.getElementById("saverow").classList.toggle("hidden", !changed());
+    form.addEventListener("input", refresh); form.addEventListener("change", refresh);
+    // ник из Discord подставлен, но ещё не сохранён: сразу показываем кнопку
+    if (!p.discord && nick) saved = "";
 
     const pad = document.getElementById("pad"), ctx = pad.getContext("2d");
     let drawing = false, dirty = false;
@@ -203,8 +219,10 @@
     const pos = (ev) => { const r = pad.getBoundingClientRect(); return [(ev.clientX - r.left) * pad.width / r.width, (ev.clientY - r.top) * pad.height / r.height]; };
     pad.onpointerdown = (ev) => { drawing = dirty = true; ctx.beginPath(); ctx.moveTo(...pos(ev)); pad.setPointerCapture(ev.pointerId); };
     pad.onpointermove = (ev) => { if (drawing) { ctx.lineTo(...pos(ev)); ctx.stroke(); } };
-    pad.onpointerup = () => (drawing = false);
-    document.getElementById("clear").onclick = () => { ctx.clearRect(0, 0, pad.width, pad.height); dirty = false; };
+    pad.onpointerup = () => { drawing = false; refresh(); };
+    document.getElementById("clear").onclick = () => { ctx.clearRect(0, 0, pad.width, pad.height); dirty = false; refresh(); };
+    document.getElementById("undo").onclick = () => route();
+    refresh();
 
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -213,7 +231,7 @@
         phone: form.phone.value.trim(), discord: form.discord.value.trim().replace(/@sa\.com$/, ""),
       };
       const mode = form.mode.value;
-      if (mode === "font") data.signature = null;
+      if (mode === "font") data.signature = await HBA.nameSignature(data.full_name, form.sigfont.value);
       if (mode === "draw" && dirty) data.signature = pad.toDataURL("image/png");
       if (mode === "upload" && document.getElementById("file").files[0]) data.signature = await shrinkImage(document.getElementById("file").files[0]);
       try {
@@ -222,6 +240,10 @@
         showSig();
         document.querySelector(".me .who b").textContent = profile.full_name || profile.username || "";
         msg(`<div class="ok">Сохранено</div>`);
+        form.querySelector('input[name=mode][value=keep]').checked = true;
+        ["draw", "upload", "fonts"].forEach((id) => document.getElementById(id).classList.add("hidden"));
+        dirty = false; document.getElementById("file").value = "";
+        saved = snap(); refresh();
       } catch (x) { msg(err(x.message)); }
     };
   }
@@ -380,7 +402,7 @@
     document.getElementById("preview").onclick = async () => {
       try { check(); } catch (x) { return msg(err(x.message)); }
       msg("");
-      await showPages(document.getElementById("out"), t.id, values(), doc ? doc.data._lawyer : lawyerFrom(profile), null);
+      await showPages(document.getElementById("out"), t.id, values(), doc ? withRole(doc.data._lawyer) : lawyerFrom(profile), null);
     };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -388,7 +410,7 @@
         check();
         const v = values();
         // снимок данных адвоката на момент создания; при правке остаётся прежним
-        v._lawyer = doc ? doc.data._lawyer : lawyerFrom(profile);
+        v._lawyer = doc ? withRole(doc.data._lawyer) : lawyerFrom(profile);
         const docId = doc ? (await Store.updateDoc(doc.id, t.title(v), v), doc.id) : await Store.saveDoc(t.id, t.title(v), v);
         location.hash = `#/doc/${docId}`;
       } catch (x) { msg(err(x.message)); }

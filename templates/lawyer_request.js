@@ -40,7 +40,7 @@
     page: { width: "210mm", height: "280.4mm", padding: "0", pngWidth: 2148 },
     fields: [
       { name: "kind", label: "Вид запроса", type: "select", options: KINDS, default: "both", required: true },
-      { name: "number", label: "Номер (после No.)", type: "text", placeholder: "BAR-2576", default: "BAR-", required: true },
+      { name: "number", label: "Номер (после No.)", type: "text", placeholder: "BAR-XXXX", required: true },
       { name: "date", label: "Дата запроса", type: "date", required: true, default: "today" },
       { name: "time", label: "Время запроса (срок ответа: +1 день)", type: "time", required: true, default: "now" },
       { name: "contract", label: "Номер договора", type: "text", placeholder: "LS-1407", required: true },

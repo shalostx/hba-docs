@@ -23,6 +23,11 @@ window.Store = (() => {
     return {
       demo,
       async user() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
+      // ник Discord из данных входа (для подстановки в личный кабинет)
+      async discordNick() {
+        const m = (await sb.auth.getSession()).data.session?.user.user_metadata || {};
+        return String(m.user_name || m.preferred_username || m.full_name || m.name || m.username || "").replace(/#0$/, "");
+      },
       // Вход через Discord: Supabase перенаправит на Discord и обратно на этот сайт
       async signInDiscord() {
         ok(await sb.auth.signInWithOAuth({ provider: "discord", options: { redirectTo: location.href.split("#")[0] } }));
@@ -79,6 +84,7 @@ window.Store = (() => {
   return {
     demo,
     async user() { const u = me(); return u && load().users[u] ? { id: u, username: u } : null; },
+    async discordNick() { return me() || ""; },
     // демо: вместо настоящего Discord просто спрашиваем ник
     async signInDiscord(nick) {
       const db = load(), u = String(nick || "").trim().toLowerCase();

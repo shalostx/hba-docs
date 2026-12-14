@@ -38,7 +38,28 @@ window.HBA = (() => {
     ["DocSerif", "normal", "italic", "Tinos-Italic.ttf"],
     ["DocSerif", "bold", "italic", "Tinos-BoldItalic.ttf"],
     ["Signature", "normal", "normal", "GreatVibes-Regular.ttf"],
+    ["SigAlexBrush", "normal", "normal", "AlexBrush-Regular.ttf"],
+    ["SigAllura", "normal", "normal", "Allura-Regular.ttf"],
+    ["SigPinyon", "normal", "normal", "PinyonScript-Regular.ttf"],
+    ["SigParisienne", "normal", "normal", "Parisienne-Regular.ttf"],
   ];
+  // рукописные шрифты для подписи «Шрифтом из ФИО» (выбираются в личном кабинете)
+  api.SIGN_FONTS = ["Signature", "SigAlexBrush", "SigAllura", "SigPinyon", "SigParisienne"];
+  // Рисует ФИО выбранным шрифтом в PNG с прозрачным фоном (так подпись одинакова во всех шаблонах)
+  api.nameSignature = async (name, family) => {
+    await api.fontCss();
+    const size = 110, c = document.createElement("canvas"), ctx = c.getContext("2d");
+    const font = `normal ${size}px "${family}"`;
+    ctx.font = font;
+    const m = ctx.measureText(name);
+    const left = Math.ceil(m.actualBoundingBoxLeft || 0), right = Math.ceil(m.actualBoundingBoxRight || m.width);
+    const up = Math.ceil(m.actualBoundingBoxAscent || size), down = Math.ceil(m.actualBoundingBoxDescent || size * 0.3);
+    const pad = 12;
+    c.width = left + right + pad * 2; c.height = up + down + pad * 2;
+    ctx.font = font; ctx.fillStyle = "#111";
+    ctx.fillText(name, pad + left, pad + up);
+    return c.toDataURL("image/png");
+  };
   api.fontCss = () => (fontCssPromise ||= Promise.all(FONTS.map(async ([fam, w, s, file]) => {
     const url = `data:font/ttf;base64,${window.HBA_ASSETS.fonts[file]}`;
     return `@font-face { font-family: "${fam}"; font-weight: ${w}; font-style: ${s}; src: url("${url}") format("truetype"); }`;
