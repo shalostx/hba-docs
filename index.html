@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HBA Docs</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="root"></div>
+<!-- сюда временно верстаются страницы документа перед снимком в PNG -->
+<div id="render-area" aria-hidden="true"></div>
+
+<script src="vendor/supabase.js"></script>
+<script src="vendor/html2canvas-pro.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="js/config.js"></script>
+<script src="assets/embedded.js"></script>
+<script src="js/core.js"></script>
+<script src="js/num2words.js"></script>
+<!-- шаблоны документов: новый шаблон подключается здесь -->
+<script src="templates/legal_contract.js"></script>
+<script src="templates/staff_order.js"></script>
+<script src="templates/lawyer_request.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
