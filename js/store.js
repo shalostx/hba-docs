@@ -3,7 +3,7 @@
 window.Store = (() => {
   const cfg = window.HBA_CONFIG || {};
   const demo = !(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
-  const PROFILE_FIELDS = ["full_name", "passport", "phone", "discord", "signature"];
+  const PROFILE_FIELDS = ["full_name", "passport", "phone", "discord", "signature", "passport_link"];
   const pick = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) => k in p).map((k) => [k, p[k]]));
   const slug = (s) => s.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9а-яё_-]/gi, "");
   const DEFAULT_GROUPS = [
@@ -54,7 +54,9 @@ window.Store = (() => {
         else ok(await sb.from("template_access").upsert({ template_id: template, min_group: group }));
       },
 
-      async listDocs() { return ok(await sb.from("documents").select("id,template,title,created_at").order("id", { ascending: false })); },
+      async listDocs() { return ok(await sb.from("documents").select("id,template,title,created_at,forum:data->>_forum").order("id", { ascending: false })); },
+      // документы одного шаблона вместе с данными (для подстановки, например, из договора)
+      async listDocsData(template) { return ok(await sb.from("documents").select("id,title,data,created_at").eq("template", template).order("id", { ascending: false })); },
       async getDoc(id) { return ok(await sb.from("documents").select("*").eq("id", id).single()); },
       async saveDoc(template, title, data) { return ok(await sb.from("documents").insert({ template, title, data }).select("id").single()).id; },
       async updateDoc(id, title, data) { ok(await sb.from("documents").update({ title, data, updated_at: new Date().toISOString() }).eq("id", id).select("id").single()); },
@@ -124,7 +126,8 @@ window.Store = (() => {
     async getTemplateAccess() { return load().access; },
     async setTemplateAccess(template, group) { const db = load(); needAdmin(db); if (group) db.access[template] = group; else delete db.access[template]; save(db); },
 
-    async listDocs() { return load().docs.filter((d) => d.user_id === me()).sort((a, b) => b.id - a.id); },
+    async listDocs() { return load().docs.filter((d) => d.user_id === me()).sort((a, b) => b.id - a.id).map((d) => ({ ...d, forum: d.data?._forum || null })); },
+    async listDocsData(template) { return load().docs.filter((d) => d.user_id === me() && d.template === template).sort((a, b) => b.id - a.id); },
     async getDoc(id) { const d = load().docs.find((x) => x.id === +id && x.user_id === me()); if (!d) throw new Error("Документ не найден"); return d; },
     async saveDoc(template, title, data) {
       const db = load();

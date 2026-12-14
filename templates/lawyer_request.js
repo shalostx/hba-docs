@@ -43,7 +43,9 @@
       { name: "number", label: "Номер (после No.)", type: "text", placeholder: "BAR-XXXX", required: true },
       { name: "date", label: "Дата запроса", type: "date", required: true, default: "today" },
       { name: "time", label: "Время запроса (срок ответа: +1 день)", type: "time", required: true, default: "now" },
-      { name: "contract", label: "Номер договора", type: "text", placeholder: "LS-1407", required: true },
+      { name: "contract", label: "Номер договора", type: "text", placeholder: "LS-1407", required: true,
+        // если такой юр. договор уже создан на сайте, ФИО клиента подставится из него
+        lookup: { template: "legal_contract", key: "number", fill: { client_name: (d) => d.data.client_name } } },
       { name: "client_name", label: "ФИО клиента", type: "text", placeholder: "Bin Schmidtev", required: true },
       { name: "officer", label: "ФИО / нашивка сотрудника", type: "text", placeholder: "LSPD | Inst PAI | GD56334", required: true },
       { name: "act_date", label: "Дата действий", type: "date", required: true, default: "today", when: hasVideo },

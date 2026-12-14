@@ -14,6 +14,7 @@
 | Юридический договор | `templates/legal_contract.js` | все |
 | Постановление о кадровых изменениях | `templates/staff_order.js` | Deputy Head и выше |
 | Адвокатский запрос (видеофиксация / личные данные) | `templates/lawyer_request.js` | Lawyer и выше |
+| Жалоба в прокуратуру (текст для форума) | `templates/prosecutor_complaint.js` | Lawyer и выше |
 
 Доступ меняется в разделе **Администрирование → Доступ к шаблонам**.
 

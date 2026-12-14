@@ -25,7 +25,7 @@
   const complete = (p) => p && p.full_name && p.passport && p.phone && p.discord;
   // должность (и приписка в договоре) берётся из группы пользователя (её меняет только admin)
   const posGroup = (id) => groupOf(id);
-  const lawyerFrom = (p) => ({ full_name: p.full_name, passport: p.passport, phone: p.phone, discord: p.discord, signature: p.signature || "",
+  const lawyerFrom = (p) => ({ full_name: p.full_name, passport: p.passport, phone: p.phone, discord: p.discord, signature: p.signature || "", passport_link: p.passport_link || "",
     title: posGroup(p.group_id).name_ru || "Адвокат", position: posGroup(p.group_id).name_ru || "", position_en: posGroup(p.group_id).name || "" });
   // при правке документа роль (должность) обновляется по текущей группе, остальные данные остаются прежними
   const withRole = (l) => { const n = lawyerFrom(profile); return { ...l, title: n.title, position: n.position, position_en: n.position_en }; };
@@ -140,7 +140,7 @@
         ${docs.map((d) => `<tr><td><a href="#/doc/${d.id}">${e(d.title)}</a></td>
           <td class="muted">${e(HBA.templates[d.template]?.name || d.template)}</td>
           <td class="muted">${e(fmtDateTime(d.created_at))}</td>
-          <td class="actions"><a href="#/doc/${d.id}">Открыть</a><a href="#/doc/${d.id}/edit">Изменить</a><button class="link danger" data-del="${d.id}">Удалить</button></td></tr>`).join("")}
+          <td class="actions">${d.forum ? `<a href="${e(d.forum)}" target="_blank" rel="noopener">Форум ↗</a>` : ""}<a href="#/doc/${d.id}">Открыть</a><a href="#/doc/${d.id}/edit">Изменить</a><button class="link danger" data-del="${d.id}">Удалить</button></td></tr>`).join("")}
         </table>` : `<p class="muted">Пока нет документов.</p>`}</div>`);
     document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       if (!confirm("Удалить документ?")) return;
@@ -149,11 +149,14 @@
   }
 
   function viewNew() {
-    shell("new", "Создать документ", `<div class="card"><h2>Шаблоны</h2><div class="tpl-list">
-      ${Object.values(HBA.templates).map((t) => canUse(t.id)
+    const card = (t) => canUse(t.id)
         ? `<a class="tpl" href="#/new/${t.id}"><span class="ico-box">${icon("file")}</span><b>${e(t.name)}</b><span>${e(t.description)}</span></a>`
-        : `<div class="tpl locked" title="Нет доступа"><span class="ico-box">${icon("lock")}</span><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`).join("")}
-      </div></div>`);
+        : `<div class="tpl locked" title="Нет доступа"><span class="ico-box">${icon("lock")}</span><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
+    const all = Object.values(HBA.templates);
+    shell("new", "Создать документ", `<div class="card"><h2>Документы (PNG / PDF)</h2><div class="tpl-list">
+      ${all.filter((t) => t.output !== "text").map(card).join("")}</div></div>
+      <div class="card"><h2>Тексты для форума</h2><p class="muted" style="margin-top:-6px">Заполняете форму и получаете готовый текст для вставки на форум.</p><div class="tpl-list">
+      ${all.filter((t) => t.output === "text").map(card).join("")}</div></div>`);
   }
 
   // ---------- личный кабинет ----------
@@ -169,6 +172,8 @@
         <label>Телефон<input name="phone" value="${e(p.phone)}" placeholder="823-43-02" required></label>
         <label>Discord<input name="discord" value="${e(nick)}" placeholder="_hizel_" required>
           <small>В документах: <b id="mail">${e(HBA.discordEmail(nick || "username"))}</b></small></label>
+        <label>Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(p.passport_link || "")}" placeholder="https://imgur.com/a/...">
+          <small class="muted">Используется в текстах для форума («копия паспорта»).</small></label>
         <label>Группа (должность)<input value="${e(groupOf(p.group_id).name)}${groupOf(p.group_id).name_ru ? ` (${e(groupOf(p.group_id).name_ru)})` : ""}" readonly>
           <small class="muted">Назначает администратор. Название группы — ваша должность в документах.</small></label>
       </div>
@@ -205,7 +210,7 @@
     // превью шрифтов повторяет введённое ФИО
     form.full_name.addEventListener("input", () => form.querySelectorAll(".sig-font .script").forEach((el) => (el.textContent = form.full_name.value || "Ваше Имя")));
     // кнопка «Сохранить» появляется только когда что-то изменили
-    const snap = () => JSON.stringify([form.full_name.value, form.passport.value, form.phone.value, form.discord.value, form.mode.value, form.sigfont.value]);
+    const snap = () => JSON.stringify([form.full_name.value, form.passport.value, form.phone.value, form.discord.value, form.passport_link.value, form.mode.value, form.sigfont.value]);
     let saved = snap();
     const changed = () => snap() !== saved || (form.mode.value === "draw" && dirty) || (form.mode.value === "upload" && document.getElementById("file").files.length > 0);
     const refresh = () => document.getElementById("saverow").classList.toggle("hidden", !changed());
@@ -229,6 +234,7 @@
       const data = {
         full_name: form.full_name.value.trim(), passport: form.passport.value.trim(),
         phone: form.phone.value.trim(), discord: form.discord.value.trim().replace(/@sa\.com$/, ""),
+        passport_link: form.passport_link.value.trim(),
       };
       const mode = form.mode.value;
       if (mode === "font") data.signature = await HBA.nameSignature(data.full_name, form.sigfont.value);
@@ -278,11 +284,13 @@
       <form id="df"><div class="grid">
       ${t.fields.map((f) => f.type === "list"
         ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span><div class="fl-items" data-list="${f.name}"></div>
-            <button type="button" class="btn ghost small fl-add">+ Добавить пункт</button></div>`
+            <button type="button" class="btn ghost small fl-add">+ ${e(f.addLabel || "Добавить пункт")}</button></div>`
         : f.type === "checkbox"
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
-        : `<label data-field="${f.name}">${e(f.label)}
-        ${f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>
+        : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : ""}">${e(f.label)}
+        ${f.type === "textarea" ? `<textarea name="${f.name}" rows="${f.rows || 6}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${e(def(f))}</textarea>`
+        : f.type === "url" ? `<input name="${f.name}" type="url" value="${e(def(f))}" placeholder="${e(f.placeholder || "https://")}" ${f.required ? "required" : ""}>`
+        : f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>
             `<option value="${e(o.value)}" ${String(def(f)) === o.value ? "selected" : ""}>${e(o.label)}</option>`).join("")}</select>`
         : f.type === "time" ? `<input name="${f.name}" type="text" inputmode="numeric" maxlength="5" placeholder="чч:мм"
             pattern="([01]\\d|2[0-3]):[0-5]\\d" title="Формат: часы:минуты, например 12:21" value="${e(def(f))}" ${f.required ? "required" : ""}>`
@@ -291,8 +299,8 @@
             pattern="\\d{2}/\\d{2}/\\d{4}" title="Формат: день/месяц/год, например 13/10/2026"
             value="${e(HBA.toDmy(def(f)))}" ${f.required ? "required" : ""}>
           <span class="cal" title="Выбрать в календаре">${icon("cal")}<input type="date" tabindex="-1" data-for="${f.name}"></span></span>`
-        : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""}
-          value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>`}
+        : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
+          value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
         ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
       </div><div class="row">
         <button class="btn">${doc ? "Сохранить изменения" : "Сохранить"}</button>
@@ -346,11 +354,14 @@
       const row = (val = "") => {
         const r = document.createElement("div");
         r.className = "fl-row";
-        r.innerHTML = `<span class="fl-n"></span><input type="text" placeholder="${e(f.placeholder || "")}">
+        r.innerHTML = `<span class="fl-n"></span>${f.columns
+          ? f.columns.map((c) => `<input type="${c.type || "text"}" data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`).join("")
+          : `<input type="text" placeholder="${e(f.placeholder || "")}">`}
           <button type="button" class="btn ghost small" data-m="up" title="Выше">↑</button>
           <button type="button" class="btn ghost small" data-m="down" title="Ниже">↓</button>
           <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button>`;
-        r.querySelector("input").value = val;
+        if (f.columns) r.querySelectorAll("input[data-k]").forEach((i) => (i.value = (val && val[i.dataset.k]) || ""));
+        else r.querySelector("input").value = val;
         box.appendChild(r);
         return r;
       };
@@ -385,6 +396,9 @@
     form.addEventListener("change", toggle);
     const values = () => Object.fromEntries(t.fields.map((f) => {
       if (f.type === "checkbox") return [f.name, form[f.name].checked];
+      if (f.type === "list" && f.columns) return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)]
+        .map((r) => Object.fromEntries([...r.querySelectorAll("input[data-k]")].map((i) => [i.dataset.k, i.value.trim()])))
+        .filter((o) => Object.values(o).some(Boolean))];
       if (f.type === "list") return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] input`)].map((i) => i.value.trim()).filter(Boolean)];
       const v = form[f.name].value.trim();
       return [f.name, f.type === "date" ? HBA.fromDmy(v) : v];
@@ -395,14 +409,39 @@
       const v = values();
       const emptyList = t.fields.find((f) => f.type === "list" && f.required && !form.querySelector(`[data-field="${f.name}"]`).hidden && !v[f.name].length);
       if (emptyList) throw new Error(`Добавьте хотя бы один пункт: ${emptyList.label}`);
-      const bad = t.fields.find((f) => f.type === "date" && !form[f.name].disabled && !HBA.fromDmy(form[f.name].value));
+      const bad = t.fields.find((f) => f.type === "date" && !form[f.name].disabled && (f.required || form[f.name].value.trim()) && !HBA.fromDmy(form[f.name].value));
       if (bad) throw new Error(`Неверная дата: ${bad.label}. Формат день/месяц/год`);
     };
     toggle();
+    // подстановка из ранее созданных документов (например, данные клиента из юр. договора по его номеру)
+    t.fields.filter((f) => f.lookup).forEach(async (f) => {
+      const L = f.lookup, input = form[f.name];
+      let docs = [];
+      try { docs = await Store.listDocsData(L.template); } catch { return; }
+      const dl = document.getElementById(`dl-${f.name}`);
+      dl.innerHTML = docs.map((d) => `<option value="${e(d.data[L.key] || "")}">${e(d.title)}</option>`).join("");
+      const hint = document.createElement("small"); hint.className = "muted"; input.after(hint);
+      const apply = (fill) => {
+        const key = String(input.value).trim().toLowerCase();
+        const d = key && docs.find((x) => String(x.data[L.key] || "").trim().toLowerCase() === key);
+        hint.textContent = !key ? (docs.length ? "Начните вводить номер или выберите из списка" : "") : d ? `Найден: ${d.title}` : "Такой договор не найден, заполните данные вручную";
+        if (d && fill) {
+          if (input.value !== d.data[L.key]) input.value = d.data[L.key]; // как в договоре (регистр)
+          Object.entries(L.fill).forEach(([name, get]) => { if (form[name]) form[name].value = get(d) ?? ""; });
+          form.dispatchEvent(new Event("change"));
+        }
+      };
+      input.addEventListener("input", () => apply(true));
+      input.addEventListener("change", () => apply(true));
+      apply(false);
+    });
+    const lawyerNow = () => (doc ? withRole(doc.data._lawyer) : lawyerFrom(profile));
     document.getElementById("preview").onclick = async () => {
       try { check(); } catch (x) { return msg(err(x.message)); }
       msg("");
-      await showPages(document.getElementById("out"), t.id, values(), doc ? withRole(doc.data._lawyer) : lawyerFrom(profile), null);
+      const out = document.getElementById("out");
+      if (t.output === "text") return showText(out, t.render(values(), lawyerNow()));
+      await showPages(out, t.id, values(), lawyerNow(), null);
     };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -410,7 +449,8 @@
         check();
         const v = values();
         // снимок данных адвоката на момент создания; при правке остаётся прежним
-        v._lawyer = doc ? withRole(doc.data._lawyer) : lawyerFrom(profile);
+        v._lawyer = lawyerNow();
+        if (doc && doc.data._forum) v._forum = doc.data._forum; // ссылка на пост форума сохраняется при правке
         const docId = doc ? (await Store.updateDoc(doc.id, t.title(v), v), doc.id) : await Store.saveDoc(t.id, t.title(v), v);
         location.hash = `#/doc/${docId}`;
       } catch (x) { msg(err(x.message)); }
@@ -420,10 +460,42 @@
   // ---------- просмотр документа ----------
   async function viewDoc(id) {
     const doc = await Store.getDoc(id);
-    shell("home", doc.title, `<div class="card"><div class="card-head"><h2>Скачать</h2><span class="muted">${e(fmtDateTime(doc.created_at))}${doc.updated_at ? ` · изменён ${e(fmtDateTime(doc.updated_at))}` : ""}</span></div>
-      <div class="row" id="btns"><span class="loading">Генерирую страницы…</span></div></div><div id="out"></div>`);
-    await showPages(document.getElementById("out"), doc.template, doc.data, doc.data._lawyer, document.getElementById("btns"));
-    document.getElementById("btns").insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">Изменить</a>`);
+    const t = HBA.templates[doc.template];
+    const text = t && t.output === "text";
+    const when = `${e(fmtDateTime(doc.created_at))}${doc.updated_at ? ` · изменён ${e(fmtDateTime(doc.updated_at))}` : ""}`;
+    shell("home", doc.title, `<div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать"}</h2><span class="muted">${when}</span></div>
+      <div class="row" id="btns">${text ? "" : `<span class="loading">Генерирую страницы…</span>`}</div></div>
+      <div class="card forum-card"><div class="card-head"><h2>Пост на форуме</h2>${doc.data._forum ? `<a class="btn small ghost" href="${e(doc.data._forum)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : ""}</div>
+        <form id="ff" class="row"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
+        <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div></div>
+      <div id="out"></div>`);
+    document.getElementById("ff").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const url = ev.target.forum.value.trim();
+      try { await Store.updateDoc(doc.id, doc.title, { ...doc.data, _forum: url || undefined }); route(); }
+      catch (x) { msg(err(x.message)); }
+    };
+    const btns = document.getElementById("btns");
+    if (text) showText(document.getElementById("out"), t.render(doc.data, doc.data._lawyer), btns);
+    else await showPages(document.getElementById("out"), doc.template, doc.data, doc.data._lawyer, btns);
+    btns.insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">Изменить</a>`);
+  }
+
+  // готовый текст (BB-код для форума) с кнопкой копирования
+  function showText(out, text, btns) {
+    out.innerHTML = `<div class="card"><div class="card-head"><h2>Готовый текст</h2>
+        <button type="button" class="btn small" id="copy">Скопировать</button></div>
+      <textarea class="bb" readonly rows="${Math.min(40, text.split("\n").length + Math.ceil(text.length / 110) + 1)}">${e(text)}</textarea></div>`;
+    const ta = out.querySelector("textarea");
+    const copy = async (b) => {
+      try { await navigator.clipboard.writeText(text); } catch { ta.select(); document.execCommand("copy"); }
+      const old = b.textContent; b.textContent = "Скопировано ✓"; setTimeout(() => (b.textContent = old), 1500);
+    };
+    out.querySelector("#copy").onclick = (ev) => copy(ev.target);
+    if (btns) {
+      btns.insertAdjacentHTML("afterbegin", `<button class="btn" id="copy2">Скопировать текст</button>`);
+      document.getElementById("copy2").onclick = (ev) => copy(ev.target);
+    }
   }
 
   async function viewEdit(id) {

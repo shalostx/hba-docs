@@ -31,6 +31,7 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 alter table public.profiles add column if not exists title text not null default 'Адвокат';   -- больше не используется: приписка берётся из группы
+alter table public.profiles add column if not exists passport_link text not null default '';   -- ссылка на скриншот паспорта
 alter table public.profiles add column if not exists group_id text not null default 'lawyer'
   references public.groups (id) on delete restrict;
 
@@ -130,7 +131,7 @@ grant usage, select on all sequences in schema public to authenticated;
 grant execute on function public.my_level(), public.is_admin(), public.can_use_template(text),
   public.set_user_group(uuid, text) to authenticated;
 revoke update on public.profiles from authenticated, anon;
-grant update (full_name, passport, phone, discord, signature, title) on public.profiles to authenticated;
+grant update (full_name, passport, phone, discord, signature, title, passport_link) on public.profiles to authenticated;
 
 -- доступ к шаблонам: читать могут все, менять только admin
 drop policy if exists "access read" on public.template_access;

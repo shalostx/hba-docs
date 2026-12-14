@@ -21,6 +21,7 @@
       { name: "person_name", label: "Ник назначаемого", type: "text", placeholder: "Aris Lovelace", required: true },
       { name: "person_passport", label: "Паспорт назначаемого", type: "text", placeholder: "501500", required: true },
       { name: "person_position", label: "Должность, на которую назначают", type: "text", placeholder: "Заместитель Главы Коллегии адвокатов", required: true },
+      { name: "dismiss", label: "Уволить? (добавит «с последующим увольнением»)", type: "checkbox", default: false },
     ],
     css: `
 .doc-staff_order { font-family: "DocSerif", serif; color: #111; }
@@ -64,7 +65,7 @@
     <div class="main">
       <div class="ttl">Постановление от ${date}.<br>О кадровых изменениях</div>
       <p class="lead">Я, действующий ${position} Штата Сан-Андреас ${e(lawyer.full_name)}, руководствуясь действующей Конституцией Штата Сан-Андреас, а также другими нормативно-правовыми актами Штата Сан-Андреас, заявляю:</p>
-      <p class="sec"><b>Section 1.</b> <i>Резолюция.</i> Назначить ${e(v.person_name)} (н. п. ${e(v.person_passport)}) на должность ${e(v.person_position)}.</p>
+      <p class="sec"><b>Section 1.</b> <i>Резолюция.</i> Назначить ${e(v.person_name)} (н. п. ${e(v.person_passport)}) на должность ${e(v.person_position)}${v.dismiss ? " с последующим увольнением" : ""}.</p>
       <p class="sec"><b>Section 2.</b> <i>Вступление в силу.</i> Настоящее постановление вступает в законную силу с момента его публикации.</p>
       <p class="sec"><b>Section 3.</b> <i>Ответственность.</i> Контроль за исполнением настоящего постановления оставляю за собой.</p>
     </div>
