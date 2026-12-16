@@ -50,6 +50,26 @@
   const groupPill = (id) => `<span class="pill ${id === "admin" ? "admin" : ""}"><span class="dot"></span>${e(groupOf(id).name)}</span>`;
   const msg = (h) => { const m = document.getElementById("msg"); if (m) m.innerHTML = h; };
 
+  // диалог в стиле сайта вместо системных confirm/prompt: ask(text) → true/false, ask(text, {input:true}) → строка или null
+  function ask(text, { input = false, ok = "Да", danger = false, placeholder = "" } = {}) {
+    return new Promise((res) => {
+      const m = document.createElement("div");
+      m.className = "modal";
+      m.innerHTML = `<form class="modal-box card" autocomplete="off"><p>${e(text)}</p>
+        ${input ? `<input name="v" type="text" placeholder="${e(placeholder)}">` : ""}
+        <div class="row"><button class="btn ${danger ? "danger-btn" : ""}">${e(ok)}</button><button type="button" class="btn ghost" data-no>Отмена</button></div></form>`;
+      document.body.appendChild(m);
+      const f = m.querySelector("form");
+      const done = (v) => { m.remove(); document.removeEventListener("keydown", esc); res(v); };
+      const esc = (ev) => { if (ev.key === "Escape") done(input ? null : false); };
+      document.addEventListener("keydown", esc);
+      f.onsubmit = (ev) => { ev.preventDefault(); done(input ? f.v.value.trim() : true); };
+      m.querySelector("[data-no]").onclick = () => done(input ? null : false);
+      m.onclick = (ev) => { if (ev.target === m) done(input ? null : false); };
+      (f.v || f.querySelector(".btn")).focus();
+    });
+  }
+
   // ---------- каркас ----------
   function shell(active, title, body) {
     const nav = (href, key, ic, text) => `<a href="${href}" class="${active === key ? "active" : ""}">${icon(ic)}${text}</a>`;
@@ -158,7 +178,7 @@
   }
   function bindDocsTable(reload) {
     document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
-      if (!confirm("Удалить документ?")) return;
+      if (!(await ask("Удалить документ?", { ok: "Удалить", danger: true }))) return;
       try { await Store.deleteDoc(b.dataset.del); reload(); } catch (x) { msg(err(x.message)); }
     }));
     const q = document.getElementById("q");
@@ -169,7 +189,7 @@
       document.getElementById("nothing")?.classList.toggle("hidden", shown > 0 || !document.querySelector("table.docs tr[data-q]"));
     };
   }
-  const searchBox = `<span class="search">${icon("search")}<input type="search" id="q" placeholder="Поиск: клиент, номер, обвиняемый, сотрудник…" autocomplete="off"></span>`;
+  const searchBox = `<span class="search">${icon("search")}<input type="search" id="q" placeholder="Поиск: клиент, номер, обвиняемый…" autocomplete="off"></span>`;
 
   async function viewIndex() {
     const [docs, news] = await Promise.all([Store.listDocs(), Store.listNews().catch(() => [])]);
@@ -760,7 +780,7 @@
       } catch (x) { await viewUsers(); msg(err(x.message)); }
     }));
     document.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = async () => {
-      const why = prompt(`Причина блокировки ${b.dataset.name}:`, "");
+      const why = await ask(`Внести ${b.dataset.name} в чёрный список? Укажите причину:`, { input: true, ok: "В ЧС", danger: true, placeholder: "Причина (необязательно)" });
       if (why === null) return;
       try { await Store.banUser(b.dataset.ban, why.trim()); reload(`${b.dataset.name} добавлен в чёрный список`); } catch (x) { msg(err(x.message)); }
     }));
@@ -768,7 +788,7 @@
       try { await Store.unban(b.dataset.unban); reload("Пользователь разблокирован"); } catch (x) { msg(err(x.message)); }
     }));
     document.querySelectorAll("[data-deluser]").forEach((b) => (b.onclick = async () => {
-      if (!confirm(`Удалить аккаунт ${b.dataset.name} вместе со всеми его документами? Это нельзя отменить.`)) return;
+      if (!(await ask(`Удалить аккаунт ${b.dataset.name} вместе со всеми его документами? Это нельзя отменить.`, { ok: "Удалить", danger: true }))) return;
       try { await Store.deleteUser(b.dataset.deluser); reload(`Аккаунт ${b.dataset.name} удалён`); } catch (x) { msg(err(x.message)); }
     }));
   }
@@ -867,7 +887,7 @@
       catch (x) { msg(err(x.message)); }
     };
     document.querySelectorAll("[data-delnews]").forEach((b) => (b.onclick = async () => {
-      if (!confirm("Удалить объявление?")) return;
+      if (!(await ask("Удалить объявление?", { ok: "Удалить", danger: true }))) return;
       try { await Store.deleteNews(b.dataset.delnews); viewNews(); } catch (x) { msg(err(x.message)); }
     }));
   }
@@ -904,7 +924,7 @@
       catch (x) { msg(err(x.message)); }
     }));
     document.querySelectorAll("[data-delg]").forEach((b) => (b.onclick = async () => {
-      if (!confirm("Удалить группу?")) return;
+      if (!(await ask("Удалить группу?", { ok: "Удалить", danger: true }))) return;
       try { await Store.deleteGroup(b.dataset.delg); reload("Группа удалена"); } catch (x) { msg(err(x.message)); }
     }));
     document.getElementById("ng").onsubmit = async (ev) => {
