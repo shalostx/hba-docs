@@ -1,4 +1,4 @@
-// Интерфейс сайта: маршруты по #/..., вход через Discord, кабинет, документы, администрирование.
+// Интерфейс сайта: маршруты по #/..., вход по логину и паролю, кабинет, документы, администрирование.
 (() => {
   const $root = document.getElementById("root");
   const $render = document.getElementById("render-area");
@@ -26,10 +26,10 @@
     check: '<path d="m5 12 5 5 9-10"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
     forum: '<path d="M4 5h16v11H9l-5 4z"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   };
   const icon = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
-  const DISCORD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.6 19.6 0 0 0-4.9 1.4C.6 9 -.3 13.5.2 18a19.8 19.8 0 0 0 6 3l1.3-2a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 12 0l.5.4-2 1 1.3 2a19.7 19.7 0 0 0 6-3c.5-5.2-.9-9.7-3.5-13.6ZM8.3 15.3c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.2 1 2.1 2.3c0 1.2-.9 2.3-2.1 2.3Zm7.4 0c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.2 1 2.1 2.3c0 1.2-.9 2.3-2.1 2.3Z"/></svg>';
 
   // ---------- помощники ----------
   const err = (m) => `<div class="err">${e(m)}</div>`;
@@ -47,6 +47,7 @@
   const groupOf = (id) => groups.find((g) => g.id === id) || { id, name: id || "—", level: 0 };
   const myLevel = () => groupOf(profile?.group_id).level;
   const isAdmin = () => profile?.group_id === "admin";
+  const isHead = () => profile?.group_id === "head";
   const canUse = (tplId) => !access[tplId] || groupOf(access[tplId]).level <= myLevel();
   const groupPill = (id) => `<span class="pill ${id === "admin" ? "admin" : ""}"><span class="dot"></span>${e(groupOf(id).name)}</span>`;
   const msg = (h) => { const m = document.getElementById("msg"); if (m) m.innerHTML = h; };
@@ -74,7 +75,7 @@
   // ---------- каркас ----------
   function shell(active, title, body) {
     const nav = (href, key, ic, text) => `<a href="${href}" class="${active === key ? "active" : ""}">${icon(ic)}${text}</a>`;
-    const nick = profile.username || profile.discord || "user";
+    const nick = profile.login || profile.username || profile.discord || "user";
     $root.innerHTML = `<div class="app">
       <aside class="sidebar">
         <a class="logo" href="#/"><span class="logo-mark">H</span><b>HBA Docs</b></a>
@@ -84,8 +85,12 @@
           ${nav("#/new", "new", "plus", "Создать документ")}
           ${nav("#/profile", "profile", "user", "Личный кабинет")}
           ${nav("#/news", "news", "news", "Новости")}
+          ${isHead() ? `<div class="nav-title">Руководство</div>
+            ${nav("#/staff", "staff", "users", "Сотрудники")}
+            ${nav("#/invites", "invites", "key", "Приглашения")}` : ""}
           ${isAdmin() ? `<div class="nav-title">Администрирование</div>
             ${nav("#/admin/users", "users", "users", "Пользователи")}
+            ${nav("#/invites", "invites", "key", "Приглашения")}
             ${nav("#/admin/bans", "bans", "ban", "Чёрный список")}
             ${nav("#/admin/log", "log", "log", "Журнал действий")}
             ${nav("#/admin/groups", "groups", "layers", "Группы")}
@@ -110,11 +115,8 @@
   async function route() {
     const parts = (location.hash || "#/").slice(1).split("/").filter(Boolean);
     const user = await Store.user();
-    // после возврата из Discord: запоминаем ошибку входа (если была) и чистим адрес
-    const q = new URLSearchParams(location.search + "&" + (location.hash.includes("error") ? location.hash.replace(/^#\/?/, "") : ""));
-    const authError = q.get("error_description") || q.get("error");
-    if (q.has("code") || authError) history.replaceState(null, "", location.pathname + (authError ? "" : location.hash));
-    if (!user) return viewLogin(authError);
+    // ссылка-приглашение: #/invite/<код> открывает регистрацию с уже вписанным кодом
+    if (!user) return viewLogin(parts[0] === "invite" ? decodeURIComponent(parts[1] || "") : null);
     try {
       if (!profile) { profile = await Store.getProfile(); banned = await Store.isBanned().catch(() => false); }
       if (banned) return viewBanned();
@@ -124,6 +126,8 @@
       if (page === "new") return arg ? viewForm(arg) : viewNew();
       if (page === "doc") return parts[2] === "edit" ? await viewEdit(arg) : await viewDoc(arg);
       if (page === "news") return await viewNews();
+      if (page === "invites" && (isAdmin() || isHead())) return await viewInvites();
+      if (page === "staff" && isHead()) return await viewStaff();
       if (page === "admin" && isAdmin()) {
         if (arg === "users") return await viewUsers();
         if (arg === "user" && parts[2]) return parts[3] === "docs" ? await viewUserDocs(decodeURIComponent(parts[2])) : await viewUserProfile(decodeURIComponent(parts[2]));
@@ -140,26 +144,48 @@
   }
   window.addEventListener("hashchange", route);
 
-  // ---------- вход ----------
-  function viewLogin(authError) {
+  // ---------- вход и регистрация (логин и пароль, регистрация по коду приглашения) ----------
+  function viewLogin(inviteCode) {
+    const reg = inviteCode !== null;
     $root.innerHTML = `<div class="auth"><div class="card">
       <div class="logo"><span class="logo-mark">H</span><b>HBA Docs</b></div>
-      <h1>Добро пожаловать</h1>
-      <p>Генерация документов по шаблонам. Войдите через свой аккаунт Discord.</p>
+      <h1>${reg ? "Регистрация" : "Добро пожаловать"}</h1>
+      <p>${reg ? "Создайте аккаунт по коду приглашения." : "Генерация документов по шаблонам. Войдите по логину и паролю."}</p>
+      <div class="tabs auth-tabs"><label><input type="radio" name="am" value="in" ${reg ? "" : "checked"}> Вход</label>
+        <label><input type="radio" name="am" value="up" ${reg ? "checked" : ""}> Регистрация</label></div>
       <div id="msg"></div>
-      ${Store.demo ? `<form id="f"><label>Демо-режим: ваш ник Discord<input name="nick" required placeholder="username"></label>
-          <button class="btn discord">${DISCORD}Войти через Discord</button></form>`
-        : `<button class="btn discord" id="discord">${DISCORD}Войти через Discord</button>`}
+      <form id="fin" class="${reg ? "hidden" : ""}" autocomplete="on">
+        <label>Логин<input name="login" required autocomplete="username" placeholder="aris_l"></label>
+        <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="btn">Войти</button></form>
+      <form id="fup" class="${reg ? "" : "hidden"}" autocomplete="off">
+        <label>Код приглашения<input name="code" value="${e(inviteCode || "")}" placeholder="Код из приглашения" autocomplete="off"></label>
+        <label>Логин<input name="login" required autocomplete="username" placeholder="Латиница, цифры, точка, _ или -">
+          <small class="muted">По нему вы будете входить на сайт.</small></label>
+        <label>Пароль<input name="password" type="password" required minlength="6" autocomplete="new-password" placeholder="Не короче 6 символов"></label>
+        <label>Повторите пароль<input name="password2" type="password" required autocomplete="new-password" placeholder="Ещё раз"></label>
+        <button class="btn">Зарегистрироваться</button>
+        <small class="muted">Код приглашения выдают администратор или Глава Коллегии. Он одноразовый.</small></form>
+      ${Store.demo ? `<p class="muted" style="margin:14px 0 0;font-size:12px">Демо-режим: данные хранятся только в этом браузере. Первый пользователь регистрируется без кода.</p>` : ""}
     </div></div>`;
-    if (authError) msg(err(`Discord не пустил: ${authError}. Подождите несколько минут и нажмите «Войти» один раз.`));
-    const go = async (nick) => {
-      const btn = document.querySelector("button.discord");
-      btn.disabled = true; // защита от повторных нажатий: Discord ограничивает частые входы
-      try { await Store.signInDiscord(nick); profile = null; if (Store.demo) route(); }
+    document.querySelectorAll("input[name=am]").forEach((r) => (r.onchange = () => {
+      document.getElementById("fin").classList.toggle("hidden", r.value !== "in");
+      document.getElementById("fup").classList.toggle("hidden", r.value !== "up");
+      document.querySelector(".auth h1").textContent = r.value === "up" ? "Регистрация" : "Добро пожаловать";
+      msg("");
+    }));
+    const run = (f, act) => (f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const btn = f.querySelector(".btn"); btn.disabled = true;
+      try { await act(); profile = null; if (location.hash.startsWith("#/invite")) location.hash = "#/"; else route(); }
       catch (x) { btn.disabled = false; msg(err(x.message)); }
-    };
-    if (Store.demo) document.getElementById("f").onsubmit = (ev) => { ev.preventDefault(); go(ev.target.nick.value); };
-    else document.getElementById("discord").onclick = () => go();
+    });
+    const fin = document.getElementById("fin"), fup = document.getElementById("fup");
+    run(fin, () => Store.signIn(fin.login.value, fin.password.value));
+    run(fup, () => {
+      if (fup.password.value !== fup.password2.value) throw new Error("Пароли не совпадают");
+      return Store.signUp(fup.login.value, fup.password.value, fup.code.value);
+    });
   }
 
   // ---------- главная ----------
@@ -232,20 +258,28 @@
   // ---------- личный кабинет ----------
   async function viewProfile() {
     const p = profile;
-    const nick = p.discord || p.username || (await Store.discordNick()) || "";
-    shell("profile", "Личный кабинет", `<div class="card">
+    const nick = p.discord || "";
+    const needLogin = !Store.demo && !p.login; // старый аккаунт (вход через Discord): нужно задать логин и пароль
+    shell("profile", "Личный кабинет", `
+      ${needLogin ? `<div class="card login-card"><h2>Задайте логин и пароль</h2>
+        <p class="muted" style="margin-top:-6px">Вход через Discord отключён. Задайте логин и пароль, иначе после выхода вы не сможете войти.</p><div id="lmsg"></div>
+        <form id="lf" class="row" autocomplete="off" style="align-items:flex-end">
+          <label style="flex:1;margin:0">Логин<input name="login" required placeholder="Латиница, цифры, точка, _ или -"></label>
+          <label style="flex:1;margin:0">Пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+          <button class="btn">Сохранить</button></form></div>` : ""}
+      <div class="card">
       <div class="card-head"><h2>Данные для документов</h2>${groupPill(p.group_id)}</div>
       <p class="muted" style="margin-top:-6px">Подставляются в документы автоматически.</p><div id="msg"></div>
       <form id="pf"><div class="grid">
         <label>ФИО<input name="full_name" value="${e(p.full_name)}" placeholder="Aris Lovelace" required></label>
         <label>Номер паспорта<input name="passport" value="${e(p.passport)}" placeholder="501500" required></label>
         <label>Телефон<input name="phone" value="${e(p.phone)}" placeholder="823-43-02" required></label>
-        <label>Discord<input name="discord" value="${e(nick)}" placeholder="_hizel_" required>
+        <label>Discord<input name="discord" value="${e(nick)}" placeholder="Ваш ник в Discord, например _hizel_" required>
           <small>В документах: <b id="mail">${e(HBA.discordEmail(nick || "username"))}</b></small></label>
         <label>Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(p.passport_link || "")}" placeholder="https://imgur.com/a/...">
           <small class="muted">Используется в текстах для форума («копия паспорта»).</small></label>
         <label>Группа (должность)<input value="${e(groupOf(p.group_id).name)}${groupOf(p.group_id).name_ru ? ` (${e(groupOf(p.group_id).name_ru)})` : ""}" readonly>
-          <small class="muted">Назначает администратор. Название группы — ваша должность в документах.</small></label>
+          <small class="muted">Назначает администратор (заместителей — Глава). Название группы — ваша должность в документах.</small></label>
       </div>
       <h2 style="margin-top:8px">Подпись</h2>
       <div class="sig-current" id="sigcur"></div>
@@ -262,7 +296,27 @@
       <div id="upload" class="hidden"><input type="file" id="file" accept="image/png,image/jpeg">
         <small class="muted">Лучше всего PNG с прозрачным фоном.</small></div>
       <div class="save-row hidden" id="saverow"><button class="btn">Сохранить</button>
-        <button type="button" class="btn ghost" id="undo">Отменить</button></div></form></div>`);
+        <button type="button" class="btn ghost" id="undo">Отменить</button></div></form></div>
+      ${p.login || Store.demo ? `<div class="card"><div class="card-head"><h2>Вход на сайт</h2><span class="muted">Логин: <b>${e(p.login || p.username)}</b></span></div><div id="pmsg"></div>
+        <form id="pwf" class="row" autocomplete="off" style="align-items:flex-end">
+          <label style="flex:1;margin:0">Новый пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+          <label style="flex:1;margin:0">Повторите<input name="password2" type="password" required autocomplete="new-password"></label>
+          <button class="btn ghost">Сменить пароль</button></form></div>` : ""}`);
+    const pwf = document.getElementById("pwf");
+    if (pwf) pwf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const out = (h) => (document.getElementById("pmsg").innerHTML = h);
+      try {
+        if (pwf.password.value !== pwf.password2.value) throw new Error("Пароли не совпадают");
+        await Store.setPassword(pwf.password.value); pwf.reset(); out(`<div class="ok">Пароль изменён</div>`);
+      } catch (x) { out(err(x.message)); }
+    };
+    const lf = document.getElementById("lf");
+    if (lf) lf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try { await Store.setLogin(lf.login.value, lf.password.value); profile = null; flash = "Логин и пароль сохранены. Теперь входите по ним."; route(); }
+      catch (x) { document.getElementById("lmsg").innerHTML = err(x.message); }
+    };
 
     const showSig = () => {
       document.getElementById("sigcur").innerHTML = profile.signature
@@ -285,8 +339,6 @@
     const changed = () => snap() !== saved || (form.mode.value === "draw" && dirty) || (form.mode.value === "upload" && document.getElementById("file").files.length > 0);
     const refresh = () => document.getElementById("saverow").classList.toggle("hidden", !changed());
     form.addEventListener("input", refresh); form.addEventListener("change", refresh);
-    // ник из Discord подставлен, но ещё не сохранён: сразу показываем кнопку
-    if (!p.discord && nick) saved = "";
 
     const pad = document.getElementById("pad"), ctx = pad.getContext("2d");
     let drawing = false, dirty = false;
@@ -764,16 +816,16 @@
   // ---------- администрирование ----------
   const groupOptions = (sel, withNone) => (withNone ? `<option value="">Все (без ограничений)</option>` : "") +
     groups.map((g) => `<option value="${e(g.id)}" ${g.id === sel ? "selected" : ""}>${e(g.name)} (уровень ${g.level})</option>`).join("");
-  const userName = (u) => u.full_name || u.username || u.discord || "—";
+  const userName = (u) => u.full_name || u.login || u.username || u.discord || "—";
 
   async function viewUsers() {
     const [users, bans] = await Promise.all([Store.listUsers(), Store.listBans().catch(() => [])]);
     const banOf = (u) => bans.find((b) => b.user_id === u.id);
     shell("users", "Пользователи", `<div class="card"><div class="card-head"><h2>Все пользователи</h2><span class="muted">${users.length}</span></div>
       <div id="msg"></div>
-      <table class="users"><tr><th>Discord</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th><th></th></tr>
+      <table class="users"><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th><th></th></tr>
       ${users.map((u) => { const b = banOf(u), me = u.id === profile.id;
-        return `<tr class="${b ? "banned" : ""}"><td>@${e(u.username || u.discord || "—")}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
+        return `<tr class="${b ? "banned" : ""}"><td>${u.login ? e(u.login) : `${e(u.username || "—")} <span class="muted">(Discord, логин не задан)</span>`}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
         <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
         <td><select data-user="${e(u.id)}">${groupOptions(u.group_id)}</select></td>
         <td class="actions"><a href="#/admin/user/${e(u.id)}">Профиль</a><a href="#/admin/user/${e(u.id)}/docs">Документы</a>
@@ -844,7 +896,7 @@
   async function viewBans() {
     const bans = await Store.listBans();
     shell("bans", "Чёрный список", `<div class="card"><div class="card-head"><h2>Заблокированные</h2><span class="muted">${bans.length}</span></div>
-      <p class="muted" style="margin-top:-6px">Заблокированный не может пользоваться сайтом: ни создавать, ни смотреть документы. Блокировка по Discord: повторная регистрация не помогает. Добавить в список можно в разделе <a href="#/admin/users">Пользователи</a>.</p>
+      <p class="muted" style="margin-top:-6px">Заблокированный не может пользоваться сайтом: ни создавать, ни смотреть документы. Новый аккаунт можно создать только по новому коду приглашения. Добавить в список можно в разделе <a href="#/admin/users">Пользователи</a>.</p>
       <div id="msg"></div>
       ${bans.length ? `<table><tr><th>Пользователь</th><th>Discord ID</th><th>Причина</th><th>Дата</th><th></th></tr>
       ${bans.map((b) => `<tr><td>${e(b.nick || "—")}</td><td class="muted">${e(b.discord_id || "—")}</td><td>${e(b.reason || "—")}</td>
@@ -898,6 +950,60 @@
     document.querySelectorAll("[data-delnews]").forEach((b) => (b.onclick = async () => {
       if (!(await ask("Удалить объявление?", { ok: "Удалить", danger: true }))) return;
       try { await Store.deleteNews(b.dataset.delnews); viewNews(); } catch (x) { msg(err(x.message)); }
+    }));
+  }
+
+  // ---------- коды приглашения (admin и Глава) ----------
+  const inviteLink = (code) => `${location.href.split("#")[0]}#/invite/${encodeURIComponent(code)}`;
+  async function viewInvites(fresh) {
+    const list = await Store.listInvites();
+    const free = list.filter((i) => !i.used_at).length;
+    shell("invites", "Приглашения", `<div class="card"><div class="card-head"><h2>Новый код приглашения</h2>
+        <button class="btn" id="mk">${icon("plus")}Создать код</button></div>
+      <p class="muted" style="margin-top:-6px">Код одноразовый: по нему можно создать один аккаунт. Отправьте человеку ссылку, по ней откроется регистрация с уже вписанным кодом.</p>
+      <div id="msg"></div>
+      ${fresh ? `<div class="invite-new">
+        <div class="inv-row"><span class="muted">Код</span><input readonly id="txt-code" value="${e(fresh)}"><button type="button" class="btn small" data-copy="code">${icon("copy")}Скопировать</button></div>
+        <div class="inv-row"><span class="muted">Ссылка</span><input readonly id="txt-link" value="${e(inviteLink(fresh))}"><button type="button" class="btn small" data-copy="link">${icon("copy")}Скопировать</button></div>
+      </div>` : ""}</div>
+      <div class="card"><div class="card-head"><h2>${isAdmin() ? "Все коды" : "Мои коды"}</h2><span class="muted">свободных: ${free} из ${list.length}</span></div>
+      ${list.length ? `<table><tr><th>Код</th><th>Создал</th><th>Создан</th><th>Статус</th><th></th></tr>
+      ${list.map((i) => `<tr><td><code>${e(i.code)}</code></td><td>${e(i.created_by_name || "—")}</td><td class="muted">${e(fmtDateTime(i.created_at))}</td>
+        <td>${i.used_at ? `<span class="pill">Использован</span> <span class="muted">${e(i.used_by_name || "")}, ${e(fmtDate(i.used_at))}</span>` : `<span class="pill free">Свободен</span>`}</td>
+        <td class="actions">${i.used_at ? "" : `<button class="link" data-link="${e(i.code)}">Скопировать ссылку</button><button class="link danger" data-delinv="${e(i.code)}">Удалить</button>`}</td></tr>`).join("")}
+      </table>` : `<p class="muted">Кодов пока нет.</p>`}</div>`);
+    bindCopy();
+    document.getElementById("mk").onclick = async (ev) => {
+      ev.target.disabled = true;
+      try { await viewInvites(await Store.createInvite()); } catch (x) { ev.target.disabled = false; msg(err(x.message)); }
+    };
+    document.querySelectorAll("[data-link]").forEach((b) => (b.onclick = async () => {
+      const t = inviteLink(b.dataset.link);
+      try { await navigator.clipboard.writeText(t); } catch { /* без доступа к буферу */ }
+      const old = b.textContent; b.textContent = "Скопировано ✓"; setTimeout(() => (b.textContent = old), 1500);
+    }));
+    document.querySelectorAll("[data-delinv]").forEach((b) => (b.onclick = async () => {
+      if (!(await ask(`Удалить код ${b.dataset.delinv}? По нему больше нельзя будет зарегистрироваться.`, { ok: "Удалить", danger: true }))) return;
+      try { await Store.deleteInvite(b.dataset.delinv); viewInvites(); } catch (x) { msg(err(x.message)); }
+    }));
+  }
+
+  // ---------- сотрудники (Глава: назначить заместителем или снять до адвоката) ----------
+  async function viewStaff() {
+    const users = await Store.listStaff();
+    const opt = (id, sel) => `<option value="${id}" ${sel === id ? "selected" : ""}>${e(groupOf(id).name_ru || groupOf(id).name)}</option>`;
+    shell("staff", "Сотрудники", `<div class="card"><div class="card-head"><h2>Сотрудники Коллегии</h2><span class="muted">${users.length}</span></div>
+      <p class="muted" style="margin-top:-6px">Глава может назначить адвоката заместителем или снять заместителя до адвоката. Остальные группы меняет администратор.</p>
+      <div id="msg"></div>
+      <table><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th></tr>
+      ${users.map((u) => `<tr><td>${e(u.login || u.username || "—")}</td><td>${e(u.full_name || "—")}</td>
+        <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
+        <td>${u.id !== profile.id && ["lawyer", "deputy"].includes(u.group_id)
+          ? `<select data-staff="${e(u.id)}">${opt("lawyer", u.group_id)}${opt("deputy", u.group_id)}</select>` : groupPill(u.group_id)}</td></tr>`).join("")}
+      </table></div>`);
+    document.querySelectorAll("[data-staff]").forEach((sel) => (sel.onchange = async () => {
+      try { await Store.setUserGroup(sel.dataset.staff, sel.value); msg(`<div class="ok">Группа изменена</div>`); }
+      catch (x) { await viewStaff(); msg(err(x.message)); }
     }));
   }
 

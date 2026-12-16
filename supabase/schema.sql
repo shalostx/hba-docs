@@ -104,6 +104,22 @@ create table if not exists public.announcements (
   created_at timestamptz not null default now()
 );
 
+-- ============ Вход по логину и коды приглашения ============
+-- логин для входа (вход по логину и паролю; у старых аккаунтов Discord пусто, пока не зададут)
+alter table public.profiles add column if not exists login text;
+create unique index if not exists profiles_login_idx on public.profiles (lower(login));
+
+-- одноразовые коды приглашения: регистрация только по коду (кроме самого первого пользователя)
+create table if not exists public.invites (
+  code text primary key,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_by_name text not null default '',
+  created_at timestamptz not null default now(),
+  used_by uuid references public.profiles (id) on delete set null,
+  used_by_name text,
+  used_at timestamptz
+);
+
 -- ============ Функции проверки прав ============
 create or replace function public.my_level() returns int
 language sql stable security definer set search_path = '' as $$
@@ -137,17 +153,73 @@ language sql stable security definer set search_path = '' as $$
                    where a.template_id = t), 0) <= public.my_level()
 $$;
 
--- Смена группы пользователя: только admin, и нельзя оставить сайт без админов.
+-- Смена группы пользователя: admin — любую (нельзя оставить сайт без админов);
+-- Глава (head) — только назначить заместителем (deputy) или снять до адвоката (lawyer).
 create or replace function public.set_user_group(target uuid, new_group text) returns void
 language plpgsql security definer set search_path = '' as $$
+declare cur text := (select group_id from public.profiles where id = target);
 begin
-  if not public.is_admin() then raise exception 'Только admin может менять группы'; end if;
-  if new_group <> 'admin' and (select group_id from public.profiles where id = target) = 'admin'
-     and (select count(*) from public.profiles where group_id = 'admin') <= 1 then
-    raise exception 'Нельзя убрать последнего admin';
+  if public.is_admin() then
+    if new_group <> 'admin' and cur = 'admin'
+       and (select count(*) from public.profiles where group_id = 'admin') <= 1 then
+      raise exception 'Нельзя убрать последнего admin';
+    end if;
+  elsif public.is_head() then
+    if target = auth.uid() or cur not in ('lawyer', 'deputy') or new_group not in ('lawyer', 'deputy') then
+      raise exception 'Глава может только назначать заместителей и снимать их до адвоката';
+    end if;
+  else
+    raise exception 'Только admin может менять группы';
   end if;
   update public.profiles set group_id = new_group where id = target;
-  perform public.log_action('Смена группы', (select coalesce(nullif(full_name, ''), username) from public.profiles where id = target), new_group);
+  perform public.log_action('Смена группы', (select coalesce(nullif(full_name, ''), login, username) from public.profiles where id = target), new_group);
+end $$;
+
+-- Глава Коллегии (head): приглашения и назначение заместителей
+create or replace function public.is_head() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and group_id = 'head') and not public.is_banned()
+$$;
+create or replace function public.can_invite() returns boolean
+language sql stable security definer set search_path = '' as $$ select public.is_admin() or public.is_head() $$;
+
+-- новый одноразовый код приглашения (admin и Глава)
+create or replace function public.create_invite() returns text
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  if not public.can_invite() then raise exception 'Коды приглашения создают только admin и Глава'; end if;
+  c := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10));
+  insert into public.invites (code, created_by, created_by_name)
+  values (c, auth.uid(), coalesce((select coalesce(nullif(full_name, ''), login, username, '') from public.profiles where id = auth.uid()), ''));
+  perform public.log_action('Код приглашения создан', c, '');
+  return c;
+end $$;
+
+-- проверка кода перед регистрацией (доступна без входа; сам код всё равно проверяется при создании аккаунта)
+create or replace function public.check_invite(c text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.invites where code = upper(trim(c)) and used_at is null)
+$$;
+
+-- список сотрудников для Главы (без паспортов и подписей)
+create or replace function public.list_staff()
+returns table (id uuid, login text, username text, full_name text, group_id text, created_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.can_invite() then raise exception 'Недостаточно прав'; end if;
+  return query select p.id, p.login, p.username, p.full_name, p.group_id, p.created_at from public.profiles p order by p.created_at;
+end $$;
+
+-- логин для старого аккаунта (вход через Discord): пароль задаётся через Supabase Auth, здесь запоминается логин
+create or replace function public.set_my_login(lg text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  lg := lower(trim(lg));
+  if lg !~ '^[a-z0-9_.-]{3,32}$' then raise exception 'Логин: 3–32 символа, латиница, цифры, точка, _ или -'; end if;
+  if exists (select 1 from public.profiles where lower(login) = lg and id <> auth.uid()) then raise exception 'Такой логин уже занят'; end if;
+  update public.profiles set login = lg where id = auth.uid();
+  perform public.log_action('Задан логин', lg, '');
 end $$;
 
 -- Удаление аккаунта (вместе с его документами): только admin, себя и последнего admin удалить нельзя
@@ -198,6 +270,7 @@ alter table public.documents enable row level security;
 alter table public.blacklist enable row level security;
 alter table public.audit_log enable row level security;
 alter table public.announcements enable row level security;
+alter table public.invites enable row level security;
 
 -- группы: читать могут все вошедшие, менять только admin; группу admin удалить нельзя
 drop policy if exists "groups read" on public.groups;
@@ -228,9 +301,12 @@ grant select on public.profiles to authenticated;
 grant select, insert, delete on public.documents to authenticated;
 grant select on public.blacklist, public.audit_log to authenticated;
 grant select, insert, delete on public.announcements to authenticated;
+grant select, delete on public.invites to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 grant execute on function public.my_level(), public.is_admin(), public.is_banned(), public.can_use_template(text),
-  public.set_user_group(uuid, text), public.admin_delete_user(uuid), public.ban_user(uuid, text), public.unban(bigint) to authenticated;
+  public.set_user_group(uuid, text), public.admin_delete_user(uuid), public.ban_user(uuid, text), public.unban(bigint),
+  public.is_head(), public.can_invite(), public.create_invite(), public.list_staff(), public.set_my_login(text) to authenticated;
+grant execute on function public.check_invite(text) to anon, authenticated;
 revoke update on public.profiles from authenticated, anon;
 grant update (full_name, passport, phone, discord, signature, title, passport_link) on public.profiles to authenticated;
 
@@ -265,6 +341,13 @@ drop policy if exists "log read" on public.audit_log;
 create policy "log read" on public.audit_log for select to authenticated using (public.is_admin());
 
 -- объявления: читают все вошедшие, пишет и удаляет admin
+-- коды приглашения: admin видит все, Глава — свои; удалить можно только неиспользованный
+drop policy if exists "invites read" on public.invites;
+drop policy if exists "invites delete" on public.invites;
+create policy "invites read" on public.invites for select to authenticated using (public.is_admin() or (public.is_head() and created_by = auth.uid()));
+create policy "invites delete" on public.invites for delete to authenticated
+  using (used_at is null and (public.is_admin() or (public.is_head() and created_by = auth.uid())));
+
 drop policy if exists "news read" on public.announcements;
 drop policy if exists "news insert" on public.announcements;
 drop policy if exists "news delete" on public.announcements;
@@ -327,19 +410,29 @@ drop trigger if exists news_author on public.announcements;
 create trigger news_author before insert on public.announcements for each row execute function public.news_author();
 
 -- ============ Новый пользователь ============
--- Вход через Discord: профиль создаётся автоматически, ник Discord подставляется сам.
--- Самый первый пользователь становится admin.
+-- Регистрация по логину и паролю: нужен действующий код приглашения (он сразу становится использованным).
+-- Самый первый пользователь регистрируется без кода и становится admin.
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
   m jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  lg text := nullif(lower(trim(coalesce(m ->> 'login', ''))), '');
+  inv_code text := upper(trim(coalesce(m ->> 'invite', '')));
+  first_user boolean := not exists (select 1 from public.profiles);
   nick text := regexp_replace(coalesce(m ->> 'user_name', m ->> 'preferred_username', m ->> 'full_name', m ->> 'name', m ->> 'username', ''), '#0+$', '');
 begin
-  insert into public.profiles (id, username, discord, full_name, group_id, discord_id)
-  values (new.id, nullif(nick, ''), nick, '',
+  if not first_user then
+    update public.invites set used_at = now(), used_by_name = coalesce(lg, nick) where invites.code = inv_code and used_at is null;
+    if not found then raise exception 'INVITE_INVALID: код приглашения неверный или уже использован'; end if;
+  end if;
+  if lg is not null and lg !~ '^[a-z0-9_.-]{3,32}$' then raise exception 'LOGIN_INVALID'; end if;
+  insert into public.profiles (id, username, login, discord, full_name, group_id, discord_id)
+  values (new.id, coalesce(lg, nullif(nick, '')), lg, case when lg is null then nick else '' end, '',
           case when exists (select 1 from public.profiles where group_id = 'admin') then 'lawyer' else 'admin' end,
-          coalesce(m ->> 'provider_id', m ->> 'sub'));
-  insert into public.audit_log (actor, actor_name, action, target) values (new.id, nick, 'Новый пользователь', nick);
+          case when lg is null then coalesce(m ->> 'provider_id', m ->> 'sub') end);
+  if not first_user then update public.invites set used_by = new.id where invites.code = inv_code; end if;
+  insert into public.audit_log (actor, actor_name, action, target, details)
+  values (new.id, coalesce(lg, nick), 'Новый пользователь', coalesce(lg, nick), case when first_user then '' else 'код ' || inv_code end);
   return new;
 end $$;
 

@@ -49,7 +49,7 @@
       const when = v.event_date
         ? [HBA.dateShort(v.event_date), v.time_from && v.time_to ? `с ${v.time_from} по ${v.time_to}` : v.time_from ? `около ${v.time_from}` : ""].filter(Boolean).join(", ")
         : "—";
-      const evidence = (v.evidence || []).map((x) => (x.url ? link(x.url, x.title || x.url) : x.title)).join("\n");
+      const evidence = (v.evidence || []).map((x) => (x.url ? link(x.url, x.title || x.url) : x.title)).filter(Boolean).join(", "); // одной строкой
       const email = HBA.discordEmail(lawyer.discord);
       const ppl = accused(v).map((x) => list(x.name, x.org, x.badge));
       const who = !ppl.length ? "—" : ppl.length === 1 ? ppl[0] : "\n" + ppl.map((x, i) => `${i + 1}) ${x}`).join(";\n") + ".";
@@ -59,7 +59,7 @@
         `3. Сведения о лице, в отношении которого подается обращение, при наличии: имя, фамилия, организация, идентификационный знак: ${who}`,
         `4. Подробное описание ситуации и обстоятельств, послуживших основанием для обращения: ${String(v.description || "").trim()}`,
         `5. Дата и примерное время события, если обращение связано с конкретным событием: ${when}`,
-        `6. Доказательства нарушения:\n${evidence}`,
+        `6. Доказательства нарушения: ${evidence}`,
         `7. Документ, подтверждающий полномочия адвоката на представление интересов доверителя: ${link(v.contract_url, `Договор №${v.contract}`)}`,
         `8. Адрес электронной почты адвоката, копия паспорта адвоката: ${list(email, lawyer.passport_link ? link(lawyer.passport_link, "копия паспорта") : "")}`,
         `9. Подпись адвоката и ее расшифровка: ${initials(lawyer.full_name)}`,
