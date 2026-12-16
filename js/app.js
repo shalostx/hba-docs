@@ -3,7 +3,8 @@
   const $root = document.getElementById("root");
   const $render = document.getElementById("render-area");
   const e = HBA.escape;
-  let profile = null, groups = [], access = {};
+  let profile = null, groups = [], access = {}, banned = false;
+  let flash = ""; // сообщение для следующего экрана (например, «Черновик сохранён»)
 
   // ---------- иконки ----------
   const ICONS = {
@@ -16,6 +17,15 @@
     logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
     file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    news: '<path d="M3 10v4h3l6 4V6L6 10z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>',
+    spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+    log: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    check: '<path d="m5 12 5 5 9-10"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   };
   const icon = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
   const DISCORD = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.6 19.6 0 0 0-4.9 1.4C.6 9 -.3 13.5.2 18a19.8 19.8 0 0 0 6 3l1.3-2a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 12 0l.5.4-2 1 1.3 2a19.7 19.7 0 0 0 6-3c.5-5.2-.9-9.7-3.5-13.6ZM8.3 15.3c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.2 1 2.1 2.3c0 1.2-.9 2.3-2.1 2.3Zm7.4 0c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.2 1 2.1 2.3c0 1.2-.9 2.3-2.1 2.3Z"/></svg>';
@@ -52,8 +62,11 @@
           ${nav("#/", "home", "docs", "Документы")}
           ${nav("#/new", "new", "plus", "Создать документ")}
           ${nav("#/profile", "profile", "user", "Личный кабинет")}
+          ${nav("#/news", "news", "news", "Новости")}
           ${isAdmin() ? `<div class="nav-title">Администрирование</div>
             ${nav("#/admin/users", "users", "users", "Пользователи")}
+            ${nav("#/admin/bans", "bans", "ban", "Чёрный список")}
+            ${nav("#/admin/log", "log", "log", "Журнал действий")}
             ${nav("#/admin/groups", "groups", "layers", "Группы")}
             ${nav("#/admin/access", "access", "lock", "Доступ к шаблонам")}` : ""}
         </nav>
@@ -66,8 +79,9 @@
       <div class="main">
         <header class="topbar panel"><h1>${e(title)}</h1>
           <div class="row">${Store.demo ? `<span class="pill">Демо-режим</span>` : ""}<span class="muted">@${e(nick)}</span></div></header>
-        <div id="view">${body}</div>
+        <div id="view">${flash ? `<div class="ok">${e(flash)}</div>` : ""}${body}</div>
       </div></div>`;
+    flash = "";
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
   }
 
@@ -81,14 +95,19 @@
     if (q.has("code") || authError) history.replaceState(null, "", location.pathname + (authError ? "" : location.hash));
     if (!user) return viewLogin(authError);
     try {
-      if (!profile) profile = await Store.getProfile();
+      if (!profile) { profile = await Store.getProfile(); banned = await Store.isBanned().catch(() => false); }
+      if (banned) return viewBanned();
       [groups, access] = await Promise.all([Store.listGroups(), Store.getTemplateAccess()]);
       const [page, arg] = parts;
       if (page === "profile") return await viewProfile();
       if (page === "new") return arg ? viewForm(arg) : viewNew();
       if (page === "doc") return parts[2] === "edit" ? await viewEdit(arg) : await viewDoc(arg);
+      if (page === "news") return await viewNews();
       if (page === "admin" && isAdmin()) {
         if (arg === "users") return await viewUsers();
+        if (arg === "user" && parts[2]) return parts[3] === "docs" ? await viewUserDocs(decodeURIComponent(parts[2])) : await viewUserProfile(decodeURIComponent(parts[2]));
+        if (arg === "bans") return await viewBans();
+        if (arg === "log") return await viewLog();
         if (arg === "groups") return viewGroups();
         if (arg === "access") return viewAccess();
       }
@@ -123,29 +142,59 @@
   }
 
   // ---------- главная ----------
-  async function viewIndex() {
-    const docs = await Store.listDocs();
-    const now = new Date();
-    const month = docs.filter((d) => { const c = new Date(d.created_at); return c.getMonth() === now.getMonth() && c.getFullYear() === now.getFullYear(); }).length;
-    const avail = Object.values(HBA.templates).filter((t) => canUse(t.id)).length;
-    shell("home", "Документы", `
-      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}
-      <div class="tiles">
-        <div class="tile"><div class="label">Всего документов</div><div class="value">${docs.length}</div></div>
-        <div class="tile"><div class="label">За этот месяц</div><div class="value">${month}</div></div>
-        <div class="tile"><div class="label">Доступно шаблонов</div><div class="value">${avail}</div></div>
-      </div>
-      <div class="card"><div class="card-head"><h2>Мои документы</h2><a class="btn small" href="#/new">${icon("plus")}Создать</a></div>
-      ${docs.length ? `<table><tr><th>Документ</th><th>Шаблон</th><th>Создан</th><th></th></tr>
-        ${docs.map((d) => `<tr><td><a href="#/doc/${d.id}">${e(d.title)}</a></td>
-          <td class="muted">${e(HBA.templates[d.template]?.name || d.template)}</td>
-          <td class="muted">${e(fmtDateTime(d.created_at))}</td>
-          <td class="actions">${d.forum ? `<a href="${e(d.forum)}" target="_blank" rel="noopener">Форум ↗</a>` : ""}<a href="#/doc/${d.id}">Открыть</a><a href="#/doc/${d.id}/edit">Изменить</a><button class="link danger" data-del="${d.id}">Удалить</button></td></tr>`).join("")}
-        </table>` : `<p class="muted">Пока нет документов.</p>`}</div>`);
+  // строки таблицы документов + поиск по клиенту, номеру, обвиняемому, сотрудникам и т.д.
+  const haystack = (d) => [d.title, d.client, d.person, d.num, d.contract, d.officer, HBA.templates[d.template]?.name, d.draft ? "черновик" : "",
+    ...(Array.isArray(d.people) ? d.people.map((x) => x && x.name) : [])].filter(Boolean).join(" ").toLowerCase();
+  function docsTable(docs, { foreign = false } = {}) {
+    if (!docs.length) return `<p class="muted">Пока нет документов.</p>`;
+    return `<table class="docs"><tr><th>Документ</th><th>Шаблон</th><th>Создан</th><th></th></tr>
+      ${docs.map((d) => { const open = d.draft && !foreign ? `#/doc/${d.id}/edit` : `#/doc/${d.id}`;
+        return `<tr data-q="${e(haystack(d))}"><td><a href="${open}">${e(d.title || "Без названия")}</a>${d.draft ? ` <span class="pill draft">Черновик</span>` : ""}</td>
+        <td class="muted">${e(HBA.templates[d.template]?.name || d.template)}</td>
+        <td class="muted">${e(fmtDateTime(d.created_at))}</td>
+        <td class="actions">${d.forum ? `<a href="${e(d.forum)}" target="_blank" rel="noopener">Форум ↗</a>` : ""}${d.draft && !foreign
+          ? `<a href="${open}">Продолжить</a>` : `<a href="#/doc/${d.id}">Открыть</a>${foreign ? "" : `<a href="#/doc/${d.id}/edit">Изменить</a>`}`}<button class="link danger" data-del="${d.id}">Удалить</button></td></tr>`; }).join("")}
+      </table><p class="muted hidden" id="nothing">Ничего не найдено.</p>`;
+  }
+  function bindDocsTable(reload) {
     document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       if (!confirm("Удалить документ?")) return;
-      await Store.deleteDoc(b.dataset.del); viewIndex();
+      try { await Store.deleteDoc(b.dataset.del); reload(); } catch (x) { msg(err(x.message)); }
     }));
+    const q = document.getElementById("q");
+    if (q) q.oninput = () => {
+      const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      document.querySelectorAll("table.docs tr[data-q]").forEach((tr) => { const ok = words.every((w) => tr.dataset.q.includes(w)); tr.hidden = !ok; shown += ok; });
+      document.getElementById("nothing")?.classList.toggle("hidden", shown > 0 || !document.querySelector("table.docs tr[data-q]"));
+    };
+  }
+  const searchBox = `<span class="search">${icon("search")}<input type="search" id="q" placeholder="Поиск: клиент, номер, обвиняемый, сотрудник…" autocomplete="off"></span>`;
+
+  async function viewIndex() {
+    const [docs, news] = await Promise.all([Store.listDocs(), Store.listNews().catch(() => [])]);
+    const ready = docs.filter((d) => !d.draft), drafts = docs.length - ready.length;
+    const now = new Date();
+    const month = ready.filter((d) => { const c = new Date(d.created_at); return c.getMonth() === now.getMonth() && c.getFullYear() === now.getFullYear(); }).length;
+    const avail = Object.values(HBA.templates).filter((t) => canUse(t.id)).length;
+    // последнее объявление видно, пока его не закроют
+    const last = news[0], seen = +localStorage.getItem(`hba-news-seen-${profile.id}`) || 0;
+    shell("home", "Документы", `
+      ${last && last.id > seen ? `<div class="card news-banner"><div class="card-head"><h2>${icon(last.kind === "changelog" ? "spark" : "news")}${e(last.title)}</h2>
+          <span class="row"><a class="btn small ghost" href="#/news">Все объявления</a><button class="btn small ghost" id="hide-news" title="Скрыть">✕</button></span></div>
+        <div class="news-body">${fmtText(last.body)}</div><small class="muted">${e(kindName(last.kind))} · ${e(fmtDate(last.created_at))}${last.author_name ? ` · ${e(last.author_name)}` : ""}</small></div>` : ""}
+      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}
+      <div class="tiles">
+        <div class="tile"><div class="label">Всего документов</div><div class="value">${ready.length}</div></div>
+        <div class="tile"><div class="label">За этот месяц</div><div class="value">${month}</div></div>
+        <div class="tile"><div class="label">Черновики</div><div class="value">${drafts}</div></div>
+        <div class="tile"><div class="label">Доступно шаблонов</div><div class="value">${avail}</div></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Мои документы</h2><span class="row">${docs.length ? searchBox : ""}<a class="btn small" href="#/new">${icon("plus")}Создать</a></span></div>
+      <div id="msg"></div>${docsTable(docs)}</div>`);
+    bindDocsTable(viewIndex);
+    const hide = document.getElementById("hide-news");
+    if (hide) hide.onclick = () => { localStorage.setItem(`hba-news-seen-${profile.id}`, last.id); hide.closest(".card").remove(); };
   }
 
   function viewNew() {
@@ -153,7 +202,7 @@
         ? `<a class="tpl" href="#/new/${t.id}"><span class="ico-box">${icon("file")}</span><b>${e(t.name)}</b><span>${e(t.description)}</span></a>`
         : `<div class="tpl locked" title="Нет доступа"><span class="ico-box">${icon("lock")}</span><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
     const all = Object.values(HBA.templates);
-    shell("new", "Создать документ", `<div class="card"><h2>Документы (PNG / PDF)</h2><div class="tpl-list">
+    shell("new", "Создать документ", `<div class="card"><h2>Документы (PNG)</h2><div class="tpl-list">
       ${all.filter((t) => t.output !== "text").map(card).join("")}</div></div>
       <div class="card"><h2>Тексты для форума</h2><p class="muted" style="margin-top:-6px">Заполняете форму и получаете готовый текст для вставки на форум.</p><div class="tpl-list">
       ${all.filter((t) => t.output === "text").map(card).join("")}</div></div>`);
@@ -270,16 +319,22 @@
   }
 
   // ---------- форма документа ----------
-  // doc передаётся при редактировании ранее созданного документа
+  // doc передаётся при редактировании ранее созданного документа или черновика
   function viewForm(id, doc) {
     const t = HBA.templates[id];
     if (!t) return shell("new", "Создать документ", `<div class="card">${err("Шаблон не найден")}</div>`);
     if (!canUse(id)) return shell("new", t.name, `<div class="card">${err(`Нет доступа: шаблон доступен с группы ${groupOf(access[id]).name}`)}</div>`);
+    if (doc && t.upgrade) doc.data = t.upgrade(doc.data);
+    const draftMode = !doc || !!doc.draft; // черновик можно сохранять, пока документ не готов
     const today = new Date(), month = new Date(); month.setDate(month.getDate() + 31);
     const now = `${p2(today.getHours())}:${p2(today.getMinutes())}`;
     const def = (f) => doc ? (doc.data[f.name] ?? "") : (f.default === "today" ? iso(today) : f.default === "month" ? iso(month) : f.default === "now" ? now : (f.default ?? ""));
-    shell(doc ? "home" : "new", doc ? `Изменить: ${doc.title}` : t.name, `<div class="card">
-      ${doc || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
+    const colHtml = (c) => c.type === "select"
+      ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
+      : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
+      : `<input type="text" data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`;
+    shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `<div class="card">
+      ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
       <form id="df" autocomplete="off"><div class="grid">
       ${t.fields.map((f) => f.type === "list"
@@ -302,11 +357,13 @@
         : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
           value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
         ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
-      </div><div class="row">
-        <button class="btn">${doc ? "Сохранить изменения" : "Сохранить"}</button>
-        ${doc ? `<a class="btn ghost" href="#/doc/${doc.id}">Отмена</a>` : ""}
-        <button type="button" class="btn ghost" id="preview">Предпросмотр</button></div></form></div>
-      <div id="out"></div>`);
+      </div><div class="row form-actions">
+        <button class="btn" id="done" disabled>${icon("check")}Готово</button>
+        ${draftMode ? `<button type="button" class="btn ghost" id="draft">Сохранить черновик</button>` : ""}
+        ${doc ? `<a class="btn ghost" href="${doc.draft ? "#/" : `#/doc/${doc.id}`}">Отмена</a>` : ""}
+        <span class="muted need" id="need"></span></div></form></div>
+      <div class="card live-card"><div class="card-head"><h2>Предпросмотр</h2><span class="muted" id="pvstate">обновляется по мере ввода</span></div>
+        <div id="live" class="live"><p class="loading">Готовлю предпросмотр…</p></div></div>`);
     const form = document.getElementById("df");
     // без браузерной истории ввода в полях документов
     const noHistory = () => form.querySelectorAll("input, textarea").forEach((el) => el.setAttribute("autocomplete", "off"));
@@ -336,7 +393,7 @@
       });
       picker.addEventListener("change", () => {
         input.value = HBA.toDmy(picker.value); input.setCustomValidity("");
-        input.dispatchEvent(new Event("change"));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
       });
     });
     if (form.date && form.period_from) form.date.addEventListener("change", () => (form.period_from.value = form.date.value));
@@ -350,21 +407,36 @@
         input.value = d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
       });
     });
-    // поля с условием when(values) показываются только когда нужны; скрытые не проверяются
-    // поле-список: пункты можно добавлять, удалять и переставлять
+    // поле-список: пункты (или строки из нескольких колонок) можно добавлять, удалять и переставлять
+    const isText = (c) => !c.type || c.type === "text";
+    const readRow = (f, r) => Object.fromEntries(f.columns.map((c) => {
+      const el = r.querySelector(`[data-k="${c.key}"]`);
+      return [c.key, c.type === "checkbox" ? el.checked && !el.closest("[data-col]").hidden : el.value.trim()];
+    }));
+    const rowFilled = (f, o) => f.columns.filter(isText).some((c) => o[c.key]);
     t.fields.filter((f) => f.type === "list").forEach((f) => {
       const box = form.querySelector(`[data-list="${f.name}"]`);
+      const applyWhen = (r) => {
+        const o = readRow(f, r);
+        f.columns.filter((c) => c.when).forEach((c) => { r.querySelector(`[data-col="${c.key}"]`).hidden = !c.when(o); });
+      };
       const row = (val = "") => {
         const r = document.createElement("div");
         r.className = "fl-row";
-        r.innerHTML = `<span class="fl-n"></span>${f.columns
-          ? f.columns.map((c) => `<input type="${c.type || "text"}" data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`).join("")
-          : `<input type="text" placeholder="${e(f.placeholder || "")}">`}
-          <button type="button" class="btn ghost small" data-m="up" title="Выше">↑</button>
+        r.innerHTML = `<span class="fl-n"></span>${f.columns ? f.columns.map(colHtml).join("") : `<input type="text" placeholder="${e(f.placeholder || "")}">`}
+          <span class="fl-btns"><button type="button" class="btn ghost small" data-m="up" title="Выше">↑</button>
           <button type="button" class="btn ghost small" data-m="down" title="Ниже">↓</button>
-          <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button>`;
-        if (f.columns) r.querySelectorAll("input[data-k]").forEach((i) => (i.value = (val && val[i.dataset.k]) || ""));
-        else r.querySelector("input").value = val;
+          <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button></span>`;
+        if (f.columns) {
+          f.columns.forEach((c) => {
+            const el = r.querySelector(`[data-k="${c.key}"]`), x = val && val[c.key];
+            if (c.type === "checkbox") el.checked = !!x;
+            else if (c.type === "select") el.value = x || c.options[0].value;
+            else el.value = x || "";
+          });
+          r.addEventListener("change", () => applyWhen(r));
+          applyWhen(r);
+        } else r.querySelector("input").value = val;
         r.querySelectorAll("input").forEach((el) => el.setAttribute("autocomplete", "off"));
         box.appendChild(r);
         return r;
@@ -382,12 +454,13 @@
         if (b.dataset.m === "up" && r.previousElementSibling) box.insertBefore(r, r.previousElementSibling);
         if (b.dataset.m === "down" && r.nextElementSibling) box.insertBefore(r.nextElementSibling, r);
         if (b.dataset.m === "del") { r.remove(); if (!box.children.length) row(); }
-        renumber();
+        renumber(); changed();
       });
-      form.querySelector(`[data-field="${f.name}"] .fl-add`).onclick = () => { row().querySelector("input").focus(); renumber(); };
+      form.querySelector(`[data-field="${f.name}"] .fl-add`).onclick = () => { row().querySelector("input[type=text], input:not([type])").focus(); renumber(); changed(); };
       box.renumber = renumber;
       renumber();
     });
+    // поля с условием when(values) показываются только когда нужны; скрытые не проверяются
     const toggle = () => {
       const v = values();
       t.fields.filter((f) => f.when).forEach((f) => {
@@ -397,26 +470,80 @@
         const list = form.querySelector(`[data-list="${f.name}"]`); if (list && show) list.renumber();
       });
     };
-    form.addEventListener("change", toggle);
+    const hiddenField = (f) => form.querySelector(`[data-field="${f.name}"]`).hidden;
     const values = () => Object.fromEntries(t.fields.map((f) => {
       if (f.type === "checkbox") return [f.name, form[f.name].checked];
       if (f.type === "list" && f.columns) return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)]
-        .map((r) => Object.fromEntries([...r.querySelectorAll("input[data-k]")].map((i) => [i.dataset.k, i.value.trim()])))
-        .filter((o) => Object.values(o).some(Boolean))];
+        .map((r) => readRow(f, r)).filter((o) => rowFilled(f, o))];
       if (f.type === "list") return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] input`)].map((i) => i.value.trim()).filter(Boolean)];
       const v = form[f.name].value.trim();
       return [f.name, f.type === "date" ? HBA.fromDmy(v) : v];
     }));
-    const check = () => {
-      if (!doc && !complete(profile)) throw new Error("Сначала заполните личный кабинет");
-      if (!form.reportValidity()) throw new Error("Заполните все поля");
+    // что ещё не заполнено (пока список не пуст, кнопка «Готово» серая)
+    const missing = () => {
+      const out = [];
+      if ((!doc || doc.draft) && !complete(profile)) out.push("личный кабинет");
       const v = values();
-      const emptyList = t.fields.find((f) => f.type === "list" && f.required && !form.querySelector(`[data-field="${f.name}"]`).hidden && !v[f.name].length);
-      if (emptyList) throw new Error(`Добавьте хотя бы один пункт: ${emptyList.label}`);
-      const bad = t.fields.find((f) => f.type === "date" && !form[f.name].disabled && (f.required || form[f.name].value.trim()) && !HBA.fromDmy(form[f.name].value));
-      if (bad) throw new Error(`Неверная дата: ${bad.label}. Формат день/месяц/год`);
+      t.fields.forEach((f) => {
+        if (hiddenField(f)) return;
+        if (f.type === "list") {
+          if (f.required && !v[f.name].length) return out.push(f.label);
+          if (!f.columns) return;
+          [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)].forEach((r, i) => {
+            const o = readRow(f, r);
+            const bad = rowFilled(f, o) && f.columns.some((c) => c.required && isText(c) && !o[c.key]);
+            f.columns.filter((c) => c.required && isText(c)).forEach((c) => r.querySelector(`[data-k="${c.key}"]`).classList.toggle("bad", rowFilled(f, o) && !o[c.key]));
+            if (bad) out.push(`${f.label.split(":")[0]}, строка ${i + 1}`);
+          });
+          return;
+        }
+        if (f.type === "checkbox") return;
+        const el = form[f.name];
+        if (f.type === "date" ? (f.required || el.value.trim()) && !HBA.fromDmy(el.value) : !el.checkValidity()) out.push(f.label);
+      });
+      return out;
     };
-    toggle();
+    const done = document.getElementById("done"), need = document.getElementById("need");
+    const refreshState = () => {
+      const m = missing();
+      done.disabled = m.length > 0;
+      need.textContent = m.length ? `Осталось заполнить: ${m.slice(0, 4).join(", ")}${m.length > 4 ? ` и ещё ${m.length - 4}` : ""}` : "";
+    };
+
+    // ---- предпросмотр в реальном времени ----
+    const lawyerNow = () => (doc && !doc.draft ? withRole(doc.data._lawyer) : lawyerFrom(profile));
+    const live = document.getElementById("live"), pvstate = document.getElementById("pvstate");
+    let seq = 0, timer = null;
+    const renderLive = async () => {
+      const my = ++seq;
+      if (!document.body.contains(live)) return;
+      try {
+        const v = values(), l = lawyerNow();
+        if (t.output === "text") { live.innerHTML = `<pre class="live-text">${e(t.render(v, l))}</pre>`; return; }
+        const tmp = document.createElement("div"); $render.appendChild(tmp);
+        const pages = await HBA.renderPages(id, v, l, tmp);
+        if (my !== seq || !document.body.contains(live)) return tmp.remove();
+        live.replaceChildren(...pages.map((p, i) => {
+          const w = document.createElement("div");
+          w.className = "live-page"; w.dataset.w = p.offsetWidth; w.title = "Открыть крупно"; w.appendChild(p);
+          w.onclick = () => zoomLive(i);
+          return w;
+        }));
+        tmp.remove(); fitLive();
+        pvstate.textContent = `${pages.length} ${pages.length === 1 ? "страница" : pages.length < 5 ? "страницы" : "страниц"} · обновляется по мере ввода`;
+      } catch (x) { if (my === seq) pvstate.textContent = "Не удалось построить предпросмотр"; console.error(x); }
+    };
+    // клик по странице предпросмотра: та же картинка, что будет в PNG, во весь экран
+    const zoomLive = async (i) => {
+      const tmp = document.createElement("div"); $render.appendChild(tmp);
+      try { const pngs = await HBA.pagesToPng(await HBA.renderPages(id, values(), lawyerNow(), tmp), id); openViewer(pngs, i); }
+      finally { tmp.remove(); }
+    };
+    const changed = () => { refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
+    form.addEventListener("change", toggle);
+    form.addEventListener("input", changed);
+    form.addEventListener("change", changed);
+
     // подстановка из ранее созданных документов (например, данные клиента из юр. договора по его номеру)
     t.fields.filter((f) => f.lookup).forEach(async (f) => {
       const L = f.lookup, input = form[f.name];
@@ -439,72 +566,102 @@
       input.addEventListener("change", () => apply(true));
       apply(false);
     });
-    const lawyerNow = () => (doc ? withRole(doc.data._lawyer) : lawyerFrom(profile));
-    document.getElementById("preview").onclick = async () => {
-      try { check(); } catch (x) { return msg(err(x.message)); }
-      msg("");
-      const out = document.getElementById("out");
-      if (t.output === "text") return showText(out, t.render(values(), lawyerNow()));
-      await showPages(out, t.id, values(), lawyerNow(), null);
-    };
-    form.onsubmit = async (ev) => {
-      ev.preventDefault();
+
+    const save = async (draft) => {
+      const btns = form.querySelectorAll(".form-actions .btn");
+      btns.forEach((b) => (b.disabled = true));
       try {
-        check();
         const v = values();
-        // снимок данных адвоката на момент создания; при правке остаётся прежним
+        // снимок данных адвоката на момент создания; при правке готового документа остаётся прежним (кроме должности)
         v._lawyer = lawyerNow();
         if (doc && doc.data._forum) v._forum = doc.data._forum; // ссылка на пост форума сохраняется при правке
-        const docId = doc ? (await Store.updateDoc(doc.id, t.title(v), v), doc.id) : await Store.saveDoc(t.id, t.title(v), v);
-        location.hash = `#/doc/${docId}`;
+        const title = String(t.title(v) || "").replace(/\s*—\s*$/, "").trim() || t.name;
+        const docId = doc ? (await Store.updateDoc(doc.id, title, v, draft), doc.id) : await Store.saveDoc(t.id, title, v, draft);
+        if (!draft) return (location.hash = `#/doc/${docId}`);
+        if (!doc) { flash = "Черновик сохранён. Его можно продолжить из списка документов."; return (location.hash = `#/doc/${docId}/edit`); }
+        msg(`<div class="ok">Черновик сохранён</div>`);
       } catch (x) { msg(err(x.message)); }
+      btns.forEach((b) => (b.disabled = false));
+      refreshState();
     };
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      const m = missing();
+      if (m.length) { form.reportValidity(); return msg(err(`Заполните: ${m.join(", ")}`)); }
+      save(false);
+    };
+    const draftBtn = document.getElementById("draft");
+    if (draftBtn) draftBtn.onclick = () => save(true);
+    toggle();
+    refreshState();
+    renderLive();
   }
+
+  // страницы предпросмотра масштабируются под ширину карточки
+  const fitLive = () => document.querySelectorAll("#live .live-page").forEach((w) => {
+    w.style.zoom = Math.min(1.5, w.parentElement.clientWidth / +w.dataset.w);
+  });
+  window.addEventListener("resize", fitLive);
 
   // ---------- просмотр документа ----------
   async function viewDoc(id) {
     const doc = await Store.getDoc(id);
     const t = HBA.templates[doc.template];
-    const text = t && t.output === "text";
+    if (!t) throw new Error("Шаблон не найден");
+    const mine = doc.user_id === profile.id;
+    if (doc.draft && mine) return viewForm(doc.template, doc); // черновик открывается в форме
+    if (t.upgrade) doc.data = t.upgrade(doc.data);
+    const lawyer = doc.data._lawyer || {};
+    const text = t.output === "text";
+    const extra = t.texts ? t.texts(doc.data, lawyer).filter((x) => x && x.text) : [];
     const when = `${e(fmtDateTime(doc.created_at))}${doc.updated_at ? ` · изменён ${e(fmtDateTime(doc.updated_at))}` : ""}`;
-    shell("home", doc.title, `<div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать"}</h2><span class="muted">${when}</span></div>
+    shell(mine ? "home" : "users", doc.title, `
+      ${mine ? "" : `<div class="warn">Документ пользователя ${e(lawyer.full_name || "")}: вы смотрите его как администратор. <a href="#/admin/user/${e(doc.user_id)}/docs">Все его документы</a></div>`}
+      ${doc.draft ? `<div class="warn">Это черновик: документ ещё не готов.</div>` : ""}
+      <div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать картинки"}</h2><span class="muted">${when}</span></div>
       <div class="row" id="btns">${text ? "" : `<span class="loading">Генерирую страницы…</span>`}</div></div>
+      ${extra.map((x, i) => textCard(x.title, x.text, `x${i}`)).join("")}
       <div class="card forum-card"><div class="card-head"><h2>Пост на форуме</h2>${doc.data._forum ? `<a class="btn small ghost" href="${e(doc.data._forum)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : ""}</div>
-        <form id="ff" class="row" autocomplete="off"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
-        <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div></div>
+        ${mine ? `<form id="ff" class="row" autocomplete="off"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
+        <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div>` : `<p class="muted">${doc.data._forum ? e(doc.data._forum) : "Ссылка не указана."}</p>`}</div>
       <div id="out"></div>`);
-    document.getElementById("ff").onsubmit = async (ev) => {
+    bindCopy();
+    if (mine) document.getElementById("ff").onsubmit = async (ev) => {
       ev.preventDefault();
       const url = ev.target.forum.value.trim();
       try { await Store.updateDoc(doc.id, doc.title, { ...doc.data, _forum: url || undefined }); route(); }
       catch (x) { msg(err(x.message)); }
     };
     const btns = document.getElementById("btns");
-    if (text) showText(document.getElementById("out"), t.render(doc.data, doc.data._lawyer), btns);
-    else await showPages(document.getElementById("out"), doc.template, doc.data, doc.data._lawyer, btns);
-    btns.insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">Изменить</a>`);
+    if (text) showText(document.getElementById("out"), t.render(doc.data, lawyer), btns);
+    else await showPages(document.getElementById("out"), doc.template, doc.data, lawyer, btns);
+    if (mine) btns.insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">${icon("edit")}Изменить</a>`);
   }
 
-  // готовый текст (BB-код для форума) с кнопкой копирования
+  // карточка с готовым текстом и кнопкой «Скопировать»
+  function textCard(title, text, key) {
+    return `<div class="card text-card"><div class="card-head"><h2>${e(title)}</h2>
+        <button type="button" class="btn small" data-copy="${key}">${icon("copy")}Скопировать</button></div>
+      <textarea class="bb" id="txt-${key}" readonly rows="${Math.min(40, text.split("\n").length + Math.ceil(text.length / 400) + 1)}">${e(text)}</textarea></div>`;
+  }
+  function bindCopy() {
+    document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
+      const ta = document.getElementById(`txt-${b.dataset.copy}`);
+      try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand("copy"); }
+      const old = b.innerHTML; b.textContent = "Скопировано ✓"; setTimeout(() => (b.innerHTML = old), 1500);
+    }));
+  }
+  // готовый текст (BB-код для форума)
   function showText(out, text, btns) {
-    out.innerHTML = `<div class="card"><div class="card-head"><h2>Готовый текст</h2>
-        <button type="button" class="btn small" id="copy">Скопировать</button></div>
-      <textarea class="bb" readonly rows="${Math.min(40, text.split("\n").length + Math.ceil(text.length / 110) + 1)}">${e(text)}</textarea></div>`;
-    const ta = out.querySelector("textarea");
-    const copy = async (b) => {
-      try { await navigator.clipboard.writeText(text); } catch { ta.select(); document.execCommand("copy"); }
-      const old = b.textContent; b.textContent = "Скопировано ✓"; setTimeout(() => (b.textContent = old), 1500);
-    };
-    out.querySelector("#copy").onclick = (ev) => copy(ev.target);
-    if (btns) {
-      btns.insertAdjacentHTML("afterbegin", `<button class="btn" id="copy2">Скопировать текст</button>`);
-      document.getElementById("copy2").onclick = (ev) => copy(ev.target);
-    }
+    out.innerHTML = textCard("Готовый текст", text, "main");
+    if (btns) btns.innerHTML = `<button class="btn" data-copy="main">${icon("copy")}Скопировать текст</button>`;
+    bindCopy();
   }
 
   async function viewEdit(id) {
     const doc = await Store.getDoc(id);
     if (!HBA.templates[doc.template]) throw new Error("Шаблон не найден");
+    if (doc.user_id !== profile.id) return viewDoc(id); // чужие документы только смотреть
     viewForm(doc.template, doc);
   }
 
@@ -548,40 +705,53 @@
     draw();
   }
 
+  // картинки страниц + кнопки скачивания (каждая страница отдельно и все сразу)
   async function showPages(out, templateId, values, lawyer, btns) {
     const t = HBA.templates[templateId];
     out.innerHTML = `<p class="loading">Генерирую страницы…</p>`;
-    const pages = await HBA.renderPages(templateId, values, lawyer, $render);
-    const pngs = await HBA.pagesToPng(pages, templateId);
-    $render.innerHTML = "";
+    const tmp = document.createElement("div"); $render.appendChild(tmp);
+    let pngs;
+    try { pngs = await HBA.pagesToPng(await HBA.renderPages(templateId, values, lawyer, tmp), templateId); } finally { tmp.remove(); }
     const base = t.fileName(values, lawyer);
-    out.innerHTML = `<div class="pages">${pngs.map((p, i) => `<div class="page panel"><img src="${p}" alt="Страница ${i + 1}">
-      <a href="#" data-png="${i}">${e(base)}_p${i + 1}.png</a></div>`).join("")}</div>`;
+    const name = (i) => `${base}_p${i + 1}.png`;
+    const one = pngs.length === 1;
+    out.innerHTML = `<div class="pages">${pngs.map((p, i) => `<div class="page panel"><img src="${p}" alt="Страница ${i + 1}" title="Открыть крупно">
+      <button class="btn small" data-png="${i}">${icon("download")}Скачать${one ? "" : ` страницу ${i + 1}`}</button><small class="muted">${e(name(i))}</small></div>`).join("")}</div>`;
     out.querySelectorAll(".page img").forEach((img, i) => (img.onclick = () => openViewer(pngs, i)));
-    out.querySelectorAll("[data-png]").forEach((a) => (a.onclick = (ev) => {
-      ev.preventDefault(); HBA.download(pngs[+a.dataset.png], `${base}_p${+a.dataset.png + 1}.png`);
-    }));
-    if (btns) {
-      btns.innerHTML = `<button class="btn" id="zip">Все страницы PNG (zip)</button>
-        <button class="btn ghost" id="pdf">PDF</button>`;
-      document.getElementById("zip").onclick = async () => HBA.download(await HBA.pngsToZip(pngs, base), `${base}_png.zip`);
-      document.getElementById("pdf").onclick = () => HBA.download(HBA.pngsToPdf(pngs, templateId), `${base}.pdf`);
-    }
+    const get = async (i) => HBA.download(await (await fetch(pngs[i])).blob(), name(i));
+    if (btns) btns.innerHTML = one
+      ? `<button class="btn" data-png="0">${icon("download")}Скачать картинку</button>`
+      : `<button class="btn" id="all">${icon("download")}Скачать все страницы (${pngs.length})</button>
+         ${pngs.map((_, i) => `<button class="btn ghost" data-png="${i}">${icon("download")}Страница ${i + 1}</button>`).join("")}`;
+    document.querySelectorAll("[data-png]").forEach((b) => (b.onclick = () => get(+b.dataset.png)));
+    const all = document.getElementById("all");
+    if (all) all.onclick = async () => {
+      all.disabled = true;
+      for (let i = 0; i < pngs.length; i++) { await get(i); await new Promise((r) => setTimeout(r, 400)); }
+      all.disabled = false;
+    };
   }
 
   // ---------- администрирование ----------
   const groupOptions = (sel, withNone) => (withNone ? `<option value="">Все (без ограничений)</option>` : "") +
     groups.map((g) => `<option value="${e(g.id)}" ${g.id === sel ? "selected" : ""}>${e(g.name)} (уровень ${g.level})</option>`).join("");
+  const userName = (u) => u.full_name || u.username || u.discord || "—";
 
   async function viewUsers() {
-    const users = await Store.listUsers();
+    const [users, bans] = await Promise.all([Store.listUsers(), Store.listBans().catch(() => [])]);
+    const banOf = (u) => bans.find((b) => b.user_id === u.id);
     shell("users", "Пользователи", `<div class="card"><div class="card-head"><h2>Все пользователи</h2><span class="muted">${users.length}</span></div>
       <div id="msg"></div>
-      <table><tr><th>Discord</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th></tr>
-      ${users.map((u) => `<tr><td>@${e(u.username || "—")}</td><td>${e(u.full_name || "—")}</td>
+      <table class="users"><tr><th>Discord</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th><th></th></tr>
+      ${users.map((u) => { const b = banOf(u), me = u.id === profile.id;
+        return `<tr class="${b ? "banned" : ""}"><td>@${e(u.username || u.discord || "—")}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
         <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
-        <td><select data-user="${e(u.id)}">${groupOptions(u.group_id)}</select></td></tr>`).join("")}
+        <td><select data-user="${e(u.id)}">${groupOptions(u.group_id)}</select></td>
+        <td class="actions"><a href="#/admin/user/${e(u.id)}">Профиль</a><a href="#/admin/user/${e(u.id)}/docs">Документы</a>
+          ${me || u.group_id === "admin" ? "" : b ? `<button class="link" data-unban="${b.id}">Разблокировать</button>` : `<button class="link danger" data-ban="${e(u.id)}" data-name="${e(userName(u))}">В ЧС</button>`}
+          ${me ? "" : `<button class="link danger" data-deluser="${e(u.id)}" data-name="${e(userName(u))}">Удалить</button>`}</td></tr>`; }).join("")}
       </table></div>`);
+    const reload = async (ok) => { await viewUsers(); if (ok) msg(`<div class="ok">${e(ok)}</div>`); };
     document.querySelectorAll("[data-user]").forEach((s) => (s.onchange = async () => {
       try {
         await Store.setUserGroup(s.dataset.user, s.value);
@@ -589,6 +759,125 @@
         if (s.dataset.user === profile.id) { profile = null; route(); }
       } catch (x) { await viewUsers(); msg(err(x.message)); }
     }));
+    document.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = async () => {
+      const why = prompt(`Причина блокировки ${b.dataset.name}:`, "");
+      if (why === null) return;
+      try { await Store.banUser(b.dataset.ban, why.trim()); reload(`${b.dataset.name} добавлен в чёрный список`); } catch (x) { msg(err(x.message)); }
+    }));
+    document.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = async () => {
+      try { await Store.unban(b.dataset.unban); reload("Пользователь разблокирован"); } catch (x) { msg(err(x.message)); }
+    }));
+    document.querySelectorAll("[data-deluser]").forEach((b) => (b.onclick = async () => {
+      if (!confirm(`Удалить аккаунт ${b.dataset.name} вместе со всеми его документами? Это нельзя отменить.`)) return;
+      try { await Store.deleteUser(b.dataset.deluser); reload(`Аккаунт ${b.dataset.name} удалён`); } catch (x) { msg(err(x.message)); }
+    }));
+  }
+
+  // личный кабинет другого пользователя (правит admin)
+  async function viewUserProfile(uid) {
+    const u = await Store.getUserProfile(uid);
+    shell("users", `Профиль: ${userName(u)}`, `<div class="card">
+      <div class="card-head"><h2>Данные для документов</h2><span class="row">${groupPill(u.group_id)}<a class="btn small ghost" href="#/admin/user/${e(uid)}/docs">Документы</a></span></div>
+      <div id="msg"></div>
+      <form id="pf" autocomplete="off"><div class="grid">
+        <label>ФИО<input name="full_name" value="${e(u.full_name)}"></label>
+        <label>Номер паспорта<input name="passport" value="${e(u.passport)}"></label>
+        <label>Телефон<input name="phone" value="${e(u.phone)}"></label>
+        <label>Discord<input name="discord" value="${e(u.discord || u.username)}"></label>
+        <label class="wide">Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(u.passport_link || "")}" placeholder="https://"></label>
+      </div>
+      <h2 style="margin-top:8px">Подпись</h2>
+      <div class="sig-current">${u.signature ? `<img src="${e(u.signature)}" alt="подпись">` : `<span class="muted">Своей подписи нет: в документах ФИО рукописным шрифтом.</span>`}</div>
+      ${u.signature ? `<label class="check"><input type="checkbox" name="nosig"> Убрать подпись</label>` : ""}
+      <div class="save-row"><button class="btn">Сохранить</button><a class="btn ghost" href="#/admin/users">Назад</a></div></form></div>`);
+    const form = document.getElementById("pf");
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const data = { full_name: form.full_name.value.trim(), passport: form.passport.value.trim(), phone: form.phone.value.trim(),
+        discord: form.discord.value.trim().replace(/@sa\.com$/, ""), passport_link: form.passport_link.value.trim() };
+      if (form.nosig && form.nosig.checked) data.signature = "";
+      try {
+        await Store.adminSaveProfile(uid, data);
+        if (uid === profile.id) profile = null;
+        await viewUserProfile(uid); msg(`<div class="ok">Сохранено</div>`);
+      } catch (x) { msg(err(x.message)); }
+    };
+  }
+
+  async function viewUserDocs(uid) {
+    const [u, docs] = await Promise.all([Store.getUserProfile(uid), Store.listDocs(uid)]);
+    shell("users", `Документы: ${userName(u)}`, `<div class="card"><div class="card-head"><h2>Документы пользователя</h2>
+      <span class="row">${docs.length ? searchBox : ""}<a class="btn small ghost" href="#/admin/user/${e(uid)}">Профиль</a></span></div>
+      <div id="msg"></div>${docsTable(docs, { foreign: uid !== profile.id })}</div>`);
+    bindDocsTable(() => viewUserDocs(uid));
+  }
+
+  async function viewBans() {
+    const bans = await Store.listBans();
+    shell("bans", "Чёрный список", `<div class="card"><div class="card-head"><h2>Заблокированные</h2><span class="muted">${bans.length}</span></div>
+      <p class="muted" style="margin-top:-6px">Заблокированный не может пользоваться сайтом: ни создавать, ни смотреть документы. Блокировка по Discord: повторная регистрация не помогает. Добавить в список можно в разделе <a href="#/admin/users">Пользователи</a>.</p>
+      <div id="msg"></div>
+      ${bans.length ? `<table><tr><th>Пользователь</th><th>Discord ID</th><th>Причина</th><th>Дата</th><th></th></tr>
+      ${bans.map((b) => `<tr><td>${e(b.nick || "—")}</td><td class="muted">${e(b.discord_id || "—")}</td><td>${e(b.reason || "—")}</td>
+        <td class="muted">${e(fmtDateTime(b.created_at))}</td><td class="actions"><button class="link" data-unban="${b.id}">Разблокировать</button></td></tr>`).join("")}
+      </table>` : `<p class="muted">Список пуст.</p>`}</div>`);
+    document.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = async () => {
+      try { await Store.unban(b.dataset.unban); await viewBans(); msg(`<div class="ok">Разблокирован</div>`); } catch (x) { msg(err(x.message)); }
+    }));
+  }
+
+  async function viewLog() {
+    const log = await Store.listLog();
+    shell("log", "Журнал действий", `<div class="card"><div class="card-head"><h2>Последние действия</h2>
+      <span class="search">${icon("search")}<input type="search" id="lq" placeholder="Поиск по журналу" autocomplete="off"></span></div>
+      ${log.length ? `<table class="log"><tr><th>Время</th><th>Кто</th><th>Действие</th><th>Объект</th><th>Подробности</th></tr>
+      ${log.map((r) => `<tr data-q="${e([r.actor_name, r.action, r.target, r.details].join(" ").toLowerCase())}"><td class="muted nowrap">${e(fmtDateTime(r.at))}</td>
+        <td>${e(r.actor_name || "система")}</td><td>${e(r.action)}</td><td>${e(r.target || "")}</td><td class="muted">${e(r.details || "")}</td></tr>`).join("")}
+      </table>` : `<p class="muted">Журнал пуст.</p>`}<small class="muted">Показаны последние 300 записей.</small></div>`);
+    const q = document.getElementById("lq");
+    q.oninput = () => { const w = q.value.trim().toLowerCase(); document.querySelectorAll("table.log tr[data-q]").forEach((tr) => (tr.hidden = !!w && !tr.dataset.q.includes(w))); };
+  }
+
+  // ---------- объявления и список изменений ----------
+  const kindName = (k) => (k === "changelog" ? "Обновление сайта" : "Объявление");
+  const fmtText = (s) => e(s).replace(/\n/g, "<br>");
+  async function viewNews() {
+    const news = await Store.listNews();
+    if (news[0]) localStorage.setItem(`hba-news-seen-${profile.id}`, news[0].id); // прочитано: баннер на главной больше не показываем
+    shell("news", "Новости", `
+      ${isAdmin() ? `<div class="card"><h2>Новое объявление</h2><div id="msg"></div>
+        <form id="nf" autocomplete="off"><div class="grid">
+          <label>Тип<select name="kind"><option value="news">Объявление</option><option value="changelog">Обновление сайта (changelog)</option></select></label>
+          <label>Заголовок<input name="title" required placeholder="Например: обновили шаблон договора"></label>
+          <label class="wide">Текст<textarea name="body" rows="5" required placeholder="Что нового"></textarea></label></div>
+          <button class="btn">${icon("news")}Опубликовать</button></form></div>` : ""}
+      <div class="card"><div class="card-head"><h2>Объявления и обновления</h2>
+        <span class="tabs" style="margin:0"><label><input type="radio" name="nk" value="" checked> Все</label><label><input type="radio" name="nk" value="news"> Объявления</label><label><input type="radio" name="nk" value="changelog"> Обновления</label></span></div>
+      ${news.length ? news.map((n) => `<div class="news-item" data-kind="${e(n.kind)}"><div class="card-head"><h3>${icon(n.kind === "changelog" ? "spark" : "news")}${e(n.title)}</h3>
+          ${isAdmin() ? `<button class="link danger" data-delnews="${n.id}">Удалить</button>` : ""}</div>
+        <div class="news-body">${fmtText(n.body)}</div>
+        <small class="muted">${e(kindName(n.kind))} · ${e(fmtDateTime(n.created_at))}${n.author_name ? ` · ${e(n.author_name)}` : ""}</small></div>`).join("")
+        : `<p class="muted">Пока ничего нет.</p>`}</div>`);
+    document.querySelectorAll("input[name=nk]").forEach((r) => (r.onchange = () =>
+      document.querySelectorAll(".news-item").forEach((it) => (it.hidden = !!r.value && it.dataset.kind !== r.value))));
+    const nf = document.getElementById("nf");
+    if (nf) nf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try { await Store.addNews(nf.kind.value, nf.title.value.trim(), nf.body.value.trim()); await viewNews(); msg(`<div class="ok">Опубликовано</div>`); }
+      catch (x) { msg(err(x.message)); }
+    };
+    document.querySelectorAll("[data-delnews]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Удалить объявление?")) return;
+      try { await Store.deleteNews(b.dataset.delnews); viewNews(); } catch (x) { msg(err(x.message)); }
+    }));
+  }
+
+  function viewBanned() {
+    $root.innerHTML = `<div class="auth"><div class="card">
+      <div class="logo"><span class="logo-mark">H</span><b>HBA Docs</b></div>
+      <h1>Доступ закрыт</h1><p>Ваш аккаунт в чёрном списке. Если это ошибка, обратитесь к руководству Коллегии адвокатов.</p>
+      <button class="btn ghost" id="logout">${icon("logout")}Выйти</button></div></div>`;
+    document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; route(); };
   }
 
   function viewGroups() {

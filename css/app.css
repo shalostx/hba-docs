@@ -55,7 +55,7 @@ small { font-size: 12px; }
 .me .who { min-width: 0; }
 .me .who b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.app > .main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px; }
 .topbar h1 { font-size: 24px; }
 #view { display: flex; flex-direction: column; gap: 18px; }
@@ -189,7 +189,7 @@ label[hidden] { display: none; }
 .field-list[hidden] { display: none; }
 .fl-label { display: block; margin-bottom: 6px; }
 .fl-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.fl-row input { flex: 1; min-width: 0; }
+.fl-row > input { flex: 1; min-width: 0; }
 .fl-row .btn { min-width: 36px; justify-content: center; }
 .fl-row .btn:disabled { opacity: 0.35; cursor: default; }
 .fl-n { width: 22px; text-align: right; color: var(--muted); }
@@ -207,6 +207,46 @@ label[hidden] { display: none; }
 .grid > label.wide { grid-column: 1 / -1; }
 textarea { resize: vertical; min-height: 90px; line-height: 1.45; }
 textarea.bb { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
-.fl-row input.fl-wide { flex: 2; }
+.fl-row > input.fl-wide { flex: 2; }
 .forum-card form { margin: 0; }
 .forum-card form input { min-width: 0; }
+
+/* ---------- обновление 16.12: предпросмотр, черновики, админка ---------- */
+.btn:disabled { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; box-shadow: none; }
+.form-actions { margin-top: 6px; }
+.need { font-size: 13px; }
+.live { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.live-page { cursor: zoom-in; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); background: #fff; line-height: normal; }
+.live-page .doc-page { margin: 0; }
+.live-text, .news-body { white-space: pre-wrap; word-break: break-word; }
+.live-text { width: 100%; margin: 0; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(16, 24, 32, 0.55); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.pill.draft { background: rgba(232, 190, 120, 0.15); border-color: rgba(232, 190, 120, 0.45); color: #f0d6a8; }
+.pill.ban { background: rgba(232, 139, 139, 0.14); border-color: rgba(232, 139, 139, 0.45); color: #ffd6d6; }
+tr.banned td { opacity: 0.75; }
+tr[hidden] { display: none; }
+.search { position: relative; display: inline-flex; align-items: center; }
+.search .ico { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+.search input { padding-left: 34px; width: 300px; max-width: 60vw; }
+.page .btn { align-self: flex-start; }
+.page small { word-break: break-all; }
+.text-card textarea { margin: 0; }
+.news-banner h2, .news-item h3 { display: flex; align-items: center; gap: 8px; }
+.news-banner { border-color: rgba(115, 148, 172, 0.5); }
+.news-banner .news-body { margin-bottom: 8px; }
+.news-item { padding: 14px 0; border-top: 1px solid var(--line); }
+.news-item:first-of-type { border-top: 0; }
+.news-item h3 { font-size: 16px; }
+.news-item .card-head { margin-bottom: 6px; }
+.news-item[hidden] { display: none; }
+.nowrap { white-space: nowrap; }
+table.log td { font-size: 13px; }
+/* строки списка из нескольких колонок (постановление: несколько сотрудников) */
+.fl-row { flex-wrap: wrap; }
+.fl-row > input, .fl-row > select { flex: 1; min-width: 120px; }
+.fl-row > input.fl-wide { flex: 2; }
+.fl-row > select { flex: 0 0 140px; min-width: 0; }
+.fl-check { flex-direction: row; align-items: center; gap: 6px; margin: 0; color: var(--snow); cursor: pointer; white-space: nowrap; }
+.fl-check[hidden] { display: none; }
+.fl-check input { width: 16px; height: 16px; accent-color: var(--blue); margin: 0; }
+.fl-btns { display: inline-flex; gap: 6px; }
+.fl-row input.bad { border-color: var(--danger); }

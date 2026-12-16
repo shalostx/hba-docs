@@ -24,7 +24,7 @@ HBA.registerTemplate({
   css: `
 .doc-legal_contract { font-family: "DocSerif", serif; font-size: 10.4pt; line-height: 1.42; color: #111; }
 .doc-legal_contract .emblem { text-align: center; margin-top: 0; }
-.doc-legal_contract .emblem img { width: 23mm; }
+.doc-legal_contract .emblem img { width: 21mm; }
 .doc-legal_contract .title { text-align: center; margin-top: 2mm; font-weight: bold; letter-spacing: 0.06em; }
 .doc-legal_contract .title .t1 { font-size: 13pt; line-height: 1.25; }
 .doc-legal_contract .title .t2 { font-size: 11.5pt; line-height: 1.25; }
@@ -58,7 +58,20 @@ HBA.registerTemplate({
 .doc-legal_contract .sign img { max-height: 15mm; max-width: 45mm; margin-bottom: -2mm; }
 .doc-legal_contract .sign .cap { font-style: italic; font-size: 9pt; margin-top: 1.5mm; }
 `,
-  render(v, lawyer, { e, emblem }) {
+  // готовые тексты на странице документа: код для форума
+  texts(v, lawyer) {
+    const n = (i) => `[COLOR=rgb(191, 55, 144)][I]${i}[/I][/COLOR]`;
+    const passport = lawyer.passport_link ? `[URL='${String(lawyer.passport_link).replace(/'/g, "%27")}']копия паспорта[/URL]` : "";
+    return [{ title: "Код для форума", text: [
+      `${n(1)}. Имя и фамилия адвоката: ${lawyer.full_name || ""}`,
+      `${n(2)}. Номер договора: ${v.number || ""}`,
+      `${n(3)}. Ксерокопия паспорта адвоката: ${passport}`,
+      `${n(4)}. Имя и фамилия клиента: ${v.client_name || ""}`,
+      `${n(5)}. Дата заключение договора: ${HBA.dateShort(v.date)}`,
+      `${n(6)}. Копия положений договора: `,
+    ].join("\n") }];
+  },
+  render(v, lawyer, { e, images }) {
     const d = Object.assign({}, v, {
       date_long: HBA.dateLong(v.date),
       period_from_short: HBA.dateShort(v.period_from),
@@ -68,7 +81,7 @@ HBA.registerTemplate({
     });
     lawyer = Object.assign({}, lawyer, { email: HBA.discordEmail(lawyer.discord) });
     return `
-<div class="emblem"><img src="${emblem}" alt=""></div>
+<div class="emblem"><img src="${images.seal}" alt=""></div>
 
 <div class="title">
   <div class="t1">Договор №${e(d.number)}</div>

@@ -44,7 +44,20 @@ window.Store = (() => {
         if (r.error && /foreign key/i.test(r.error.message)) throw new Error("В группе есть пользователи или она указана для шаблона");
         ok(r);
       },
-      async listUsers() { return ok(await sb.from("profiles").select("id,username,full_name,group_id,created_at").order("created_at")); },
+      async listUsers() { return ok(await sb.from("profiles").select("id,username,full_name,group_id,created_at,discord,passport,phone,passport_link,discord_id").order("created_at")); },
+      async isBanned() { return !!ok(await sb.rpc("is_banned")); },
+      // ---- администрирование пользователей ----
+      async getUserProfile(id) { return ok(await sb.from("profiles").select("*").eq("id", id).single()); },
+      async adminSaveProfile(id, p) { ok(await sb.from("profiles").update(pick(p)).eq("id", id).select("id").single()); },
+      async deleteUser(id) { ok(await sb.rpc("admin_delete_user", { target: id })); },
+      async listBans() { return ok(await sb.from("blacklist").select("*").order("id", { ascending: false })); },
+      async banUser(id, reason) { ok(await sb.rpc("ban_user", { target: id, why: reason || "" })); },
+      async unban(banId) { ok(await sb.rpc("unban", { ban_id: banId })); },
+      async listLog() { return ok(await sb.from("audit_log").select("*").order("id", { ascending: false }).limit(300)); },
+      // ---- объявления и changelog ----
+      async listNews() { return ok(await sb.from("announcements").select("*").order("id", { ascending: false }).limit(50)); },
+      async addNews(kind, title, body) { ok(await sb.from("announcements").insert({ kind, title, body })); },
+      async deleteNews(id) { ok(await sb.from("announcements").delete().eq("id", id)); },
       async setUserGroup(id, group) { ok(await sb.rpc("set_user_group", { target: id, new_group: group })); },
       async getTemplateAccess() {
         return Object.fromEntries(ok(await sb.from("template_access").select("*")).map((r) => [r.template_id, r.min_group]));
@@ -54,12 +67,18 @@ window.Store = (() => {
         else ok(await sb.from("template_access").upsert({ template_id: template, min_group: group }));
       },
 
-      async listDocs() { return ok(await sb.from("documents").select("id,template,title,created_at,forum:data->>_forum").order("id", { ascending: false })); },
+      // свои документы или (для admin) документы другого пользователя; поля для поиска берутся из данных
+      async listDocs(userId) {
+        return ok(await sb.from("documents").select("id,template,title,created_at,updated_at,draft,user_id,forum:data->>_forum,client:data->>client_name,person:data->>person_name,num:data->>number,contract:data->>contract,officer:data->>officer,people:data->people")
+          .eq("user_id", userId || await uid()).order("id", { ascending: false }));
+      },
       // документы одного шаблона вместе с данными (для подстановки, например, из договора)
-      async listDocsData(template) { return ok(await sb.from("documents").select("id,title,data,created_at").eq("template", template).order("id", { ascending: false })); },
+      async listDocsData(template) {
+        return ok(await sb.from("documents").select("id,title,data,created_at").eq("user_id", await uid()).eq("template", template).eq("draft", false).order("id", { ascending: false }));
+      },
       async getDoc(id) { return ok(await sb.from("documents").select("*").eq("id", id).single()); },
-      async saveDoc(template, title, data) { return ok(await sb.from("documents").insert({ template, title, data }).select("id").single()).id; },
-      async updateDoc(id, title, data) { ok(await sb.from("documents").update({ title, data, updated_at: new Date().toISOString() }).eq("id", id).select("id").single()); },
+      async saveDoc(template, title, data, draft = false) { return ok(await sb.from("documents").insert({ template, title, data, draft }).select("id").single()).id; },
+      async updateDoc(id, title, data, draft = false) { ok(await sb.from("documents").update({ title, data, draft, updated_at: new Date().toISOString() }).eq("id", id).select("id").single()); },
       async deleteDoc(id) { ok(await sb.from("documents").delete().eq("id", id)); },
     };
   }
@@ -83,6 +102,15 @@ window.Store = (() => {
   const level = (db, gid) => (db.groups.find((g) => g.id === gid) || { level: 0 }).level;
   const isAdmin = (db) => db.users[me()]?.profile.group_id === "admin";
   const needAdmin = (db) => { if (!isAdmin(db)) throw new Error("Недостаточно прав"); };
+  const nameOf = (db, u) => (db.users[u] ? db.users[u].profile.full_name || db.users[u].profile.username : u) || "";
+  const banned = (db, u) => (db.bans || []).some((b) => b.user_id === u);
+  const log = (db, action, target = "", details = "") => {
+    db.log = db.log || []; db.lseq = (db.lseq || 0) + 1;
+    db.log.unshift({ id: db.lseq, at: new Date().toISOString(), actor: me(), actor_name: nameOf(db, me()), action, target, details });
+    db.log = db.log.slice(0, 300);
+  };
+  const searchFields = (d) => ({ ...d, forum: d.data?._forum || null, client: d.data?.client_name, person: d.data?.person_name, num: d.data?.number,
+    contract: d.data?.contract, officer: d.data?.officer, people: d.data?.people, draft: !!d.draft });
   return {
     demo,
     async user() { const u = me(); return u && load().users[u] ? { id: u, username: u } : null; },
@@ -94,13 +122,40 @@ window.Store = (() => {
       if (!db.users[u]) {
         const hasAdmin = Object.values(db.users).some((x) => x.profile.group_id === "admin");
         db.users[u] = { profile: { id: u, username: u, discord: u, title: "Адвокат", group_id: hasAdmin ? "lawyer" : "admin", created_at: new Date().toISOString() } };
+        localStorage.setItem("hba-demo-user", u); log(db, "Новый пользователь", u);
         save(db);
       }
       localStorage.setItem("hba-demo-user", u);
     },
     async signOut() { localStorage.removeItem("hba-demo-user"); },
     async getProfile() { return Object.assign({ title: "Адвокат", group_id: "lawyer" }, load().users[me()].profile); },
-    async saveProfile(p) { const db = load(); Object.assign(db.users[me()].profile, pick(p)); save(db); },
+    async saveProfile(p) { const db = load(); Object.assign(db.users[me()].profile, pick(p)); log(db, "Профиль изменён", nameOf(db, me())); save(db); },
+    async isBanned() { return banned(load(), me()); },
+    async getUserProfile(id) { const db = load(); needAdmin(db); return db.users[id].profile; },
+    async adminSaveProfile(id, p) { const db = load(); needAdmin(db); Object.assign(db.users[id].profile, pick(p)); log(db, "Профиль изменён администратором", nameOf(db, id)); save(db); },
+    async deleteUser(id) {
+      const db = load(); needAdmin(db);
+      if (id === me()) throw new Error("Нельзя удалить свой аккаунт");
+      log(db, "Аккаунт удалён", nameOf(db, id));
+      delete db.users[id]; db.docs = db.docs.filter((d) => d.user_id !== id); save(db);
+    },
+    async listBans() { const db = load(); needAdmin(db); return db.bans || []; },
+    async banUser(id, reason) {
+      const db = load(); needAdmin(db);
+      if (db.users[id].profile.group_id === "admin") throw new Error("Нельзя заблокировать admin");
+      db.bans = db.bans || []; db.bseq = (db.bseq || 0) + 1;
+      db.bans.unshift({ id: db.bseq, user_id: id, nick: nameOf(db, id), reason: reason || "", created_at: new Date().toISOString() });
+      log(db, "Блокировка", nameOf(db, id), reason || ""); save(db);
+    },
+    async unban(banId) { const db = load(); needAdmin(db); const b = db.bans.find((x) => x.id === +banId); db.bans = db.bans.filter((x) => x.id !== +banId); log(db, "Разблокировка", b?.nick || ""); save(db); },
+    async listLog() { const db = load(); needAdmin(db); return db.log || []; },
+    async listNews() { return (load().news || []).slice(); },
+    async addNews(kind, title, body) {
+      const db = load(); needAdmin(db); db.news = db.news || []; db.nseq = (db.nseq || 0) + 1;
+      db.news.unshift({ id: db.nseq, kind, title, body, author_name: nameOf(db, me()), created_at: new Date().toISOString() });
+      log(db, "Объявление опубликовано", title, kind); save(db);
+    },
+    async deleteNews(id) { const db = load(); needAdmin(db); const n = db.news.find((x) => x.id === +id); db.news = db.news.filter((x) => x.id !== +id); log(db, "Объявление удалено", n?.title || ""); save(db); },
 
     async listGroups() { return load().groups.slice().sort((a, b) => b.level - a.level); },
     async addGroup(name, nameRu, lvl) {
@@ -121,26 +176,41 @@ window.Store = (() => {
       const db = load(); needAdmin(db);
       const admins = Object.values(db.users).filter((u) => u.profile.group_id === "admin");
       if (group !== "admin" && db.users[id].profile.group_id === "admin" && admins.length <= 1) throw new Error("Нельзя убрать последнего admin");
-      db.users[id].profile.group_id = group; save(db);
+      db.users[id].profile.group_id = group; log(db, "Смена группы", nameOf(db, id), group); save(db);
     },
     async getTemplateAccess() { return load().access; },
     async setTemplateAccess(template, group) { const db = load(); needAdmin(db); if (group) db.access[template] = group; else delete db.access[template]; save(db); },
 
-    async listDocs() { return load().docs.filter((d) => d.user_id === me()).sort((a, b) => b.id - a.id).map((d) => ({ ...d, forum: d.data?._forum || null })); },
-    async listDocsData(template) { return load().docs.filter((d) => d.user_id === me() && d.template === template).sort((a, b) => b.id - a.id); },
-    async getDoc(id) { const d = load().docs.find((x) => x.id === +id && x.user_id === me()); if (!d) throw new Error("Документ не найден"); return d; },
-    async saveDoc(template, title, data) {
-      const db = load();
-      if (level(db, db.access[template]) > level(db, db.users[me()].profile.group_id)) throw new Error("Недостаточно прав");
-      const id = ++db.seq;
-      db.docs.push({ id, user_id: me(), template, title, data, created_at: new Date().toISOString() }); save(db); return id;
+    async listDocs(userId) {
+      const db = load(), u = userId || me();
+      if (u !== me()) needAdmin(db);
+      if (banned(db, me())) return [];
+      return db.docs.filter((d) => d.user_id === u).sort((a, b) => b.id - a.id).map(searchFields);
     },
-    async updateDoc(id, title, data) {
+    async listDocsData(template) { return load().docs.filter((d) => d.user_id === me() && d.template === template && !d.draft).sort((a, b) => b.id - a.id); },
+    async getDoc(id) {
+      const db = load(), d = db.docs.find((x) => x.id === +id && (x.user_id === me() || isAdmin(db)));
+      if (!d || banned(db, me())) throw new Error("Документ не найден"); return d;
+    },
+    async saveDoc(template, title, data, draft = false) {
+      const db = load();
+      if (banned(db, me()) || level(db, db.access[template]) > level(db, db.users[me()].profile.group_id)) throw new Error("Недостаточно прав");
+      const id = ++db.seq;
+      db.docs.push({ id, user_id: me(), template, title, data, draft, created_at: new Date().toISOString() });
+      log(db, draft ? "Черновик создан" : "Документ создан", title, template); save(db); return id;
+    },
+    async updateDoc(id, title, data, draft = false) {
       const db = load(), d = db.docs.find((x) => x.id === +id && x.user_id === me());
       if (!d) throw new Error("Документ не найден");
-      if (level(db, db.access[d.template]) > level(db, db.users[me()].profile.group_id)) throw new Error("Недостаточно прав");
-      Object.assign(d, { title, data, updated_at: new Date().toISOString() }); save(db);
+      if (banned(db, me()) || level(db, db.access[d.template]) > level(db, db.users[me()].profile.group_id)) throw new Error("Недостаточно прав");
+      Object.assign(d, { title, data, draft, updated_at: new Date().toISOString() });
+      log(db, draft ? "Черновик изменён" : "Документ изменён", title, d.template); save(db);
     },
-    async deleteDoc(id) { const db = load(); db.docs = db.docs.filter((d) => !(d.id === +id && d.user_id === me())); save(db); },
+    async deleteDoc(id) {
+      const db = load(), d = db.docs.find((x) => x.id === +id && (x.user_id === me() || isAdmin(db)));
+      if (!d) return;
+      db.docs = db.docs.filter((x) => x !== d);
+      log(db, "Документ удалён", d.title, d.user_id !== me() ? `владелец: ${nameOf(db, d.user_id)}` : ""); save(db);
+    },
   };
 })();

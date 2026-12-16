@@ -6,7 +6,7 @@
   const dateUs = (v) => { const d = v ? new Date(v + "T00:00:00") : null; return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : ""; };
   const nameCaps = (s) => { const [first, ...rest] = String(s || "").trim().split(/\s+/); return [first, ...rest.map((x) => x.toUpperCase())].join(" "); };
   // 2026-10-13 -> 14.10.2026 (на следующий день)
-  const nextDay = (v) => { const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() + 1); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
+  const nextDay = (v) => { if (!v) return ""; const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() + 1); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
 
   const KINDS = [
     { value: "both", label: "Видеофиксация процессуальных действий и личные данные сотрудника" },
@@ -79,6 +79,18 @@
 .doc-lawyer_request .sign .who { position: absolute; right: 0; top: 10.2mm; font-size: 11pt; line-height: 5.6mm; }
 .doc-lawyer_request .foot { position: absolute; left: 0; right: 0; top: 256.4mm; text-align: center; font-size: 10.3pt; line-height: 5.9mm; }
 `,
+    // уведомление сотруднику через игровую почту, если часть запроса направлена ему лично
+    texts(v, lawyer) {
+      const toOfficer = hasVideo(v) || (needsRecipient(v) && v.recipient === "officer");
+      if (!toOfficer) return [];
+      const name = String(v.officer || "").replace(/^\[|\]$/g, "").trim();
+      const what = hasVideo(v)
+        ? `предоставить видеозапись процессуальных действий в отношении ${v.client_name} за период ${HBA.dateShort(v.act_date)} с ${v.time_from} по ${v.time_to}`
+        : `предоставить информацию, указанную в адвокатском запросе, по делу ${v.client_name}`;
+      return [{ title: "Уведомление сотруднику (игровая почта)", text:
+        `Здравствуйте, ${name}!\nУведомляю Вас о том, что Вам необходимо в срок до ${nextDay(v.date)} ${v.time} ${what}, согласно адвокатскому запросу ${v.number}. ` +
+        `В случае не предоставления информации в срок Вы можете понести уголовное наказание, согласно Законодательству.//\n${lawyer.position || "Адвокат"} - ${lawyer.full_name}` }];
+    },
     render(v, lawyer, { e, images }) {
       const date = e(dateUs(v.date));
       const position = e(lawyer.position || "Адвокат");

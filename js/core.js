@@ -1,4 +1,4 @@
-// Общие функции: форматирование, реестр шаблонов, вёрстка страниц, экспорт в PNG/PDF.
+// Общие функции: форматирование, реестр шаблонов, вёрстка страниц, экспорт в PNG.
 window.HBA = (() => {
   const MONTHS_GEN = ["Января", "Февраля", "Марта", "Апреля", "Мая", "Июня",
     "Июля", "Августа", "Сентября", "Октября", "Ноября", "Декабря"];
@@ -132,20 +132,6 @@ window.HBA = (() => {
       out.push(canvas.toDataURL("image/png"));
     }
     return out; // data:image/png;base64,...
-  };
-
-  api.pngsToPdf = (pngs, templateId) => {
-    const t = templates[templateId];
-    const w = parseFloat(t.page.width), h = parseFloat(t.page.height);
-    const pdf = new jspdf.jsPDF({ unit: "mm", format: [w, h], orientation: w > h ? "l" : "p" });
-    pngs.forEach((png, i) => { if (i) pdf.addPage([w, h]); pdf.addImage(png, "PNG", 0, 0, w, h); });
-    return pdf.output("blob");
-  };
-
-  api.pngsToZip = async (pngs, base) => {
-    const zip = new JSZip();
-    pngs.forEach((png, i) => zip.file(`${base}_p${i + 1}.png`, png.split(",")[1], { base64: true }));
-    return zip.generateAsync({ type: "blob" });
   };
 
   api.download = (blobOrUrl, name) => {
