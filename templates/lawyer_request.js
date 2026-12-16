@@ -80,6 +80,7 @@
 .doc-lawyer_request .foot { position: absolute; left: 0; right: 0; top: 256.4mm; text-align: center; font-size: 10.3pt; line-height: 5.9mm; }
 `,
     // уведомление сотруднику через игровую почту, если часть запроса направлена ему лично
+    forumUrl: "https://forum.gta5rp.com/threads/advokat-skiye-zaprosy-advokatov-shtata-san-andreas.3427099/page-1000",
     texts(v, lawyer) {
       const toOfficer = hasVideo(v) || (needsRecipient(v) && v.recipient === "officer");
       if (!toOfficer) return [];

@@ -25,6 +25,7 @@
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     check: '<path d="m5 12 5 5 9-10"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
+    forum: '<path d="M4 5h16v11H9l-5 4z"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   };
   const icon = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
@@ -539,7 +540,12 @@
       if (!document.body.contains(live)) return;
       try {
         const v = values(), l = lawyerNow();
-        if (t.output === "text") { live.innerHTML = `<pre class="live-text">${e(t.render(v, l))}</pre>`; return; }
+        if (t.output === "text") {
+          const extra = t.texts ? t.texts(v, l) : [];
+          live.innerHTML = extra.map((x) => `<div class="live-sub">${e(x.title)}</div><pre class="live-text">${e(x.text)}</pre>`).join("") +
+            `${extra.length ? `<div class="live-sub">Текст</div>` : ""}<pre class="live-text">${e(t.render(v, l))}</pre>`;
+          return;
+        }
         const tmp = document.createElement("div"); $render.appendChild(tmp);
         const pages = await HBA.renderPages(id, v, l, tmp);
         if (my !== seq || !document.body.contains(live)) return tmp.remove();
@@ -640,11 +646,12 @@
       ${doc.draft ? `<div class="warn">Это черновик: документ ещё не готов.</div>` : ""}
       <div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать картинки"}</h2><span class="muted">${when}</span></div>
       <div class="row" id="btns">${text ? "" : `<span class="loading">Генерирую страницы…</span>`}</div></div>
-      ${extra.map((x, i) => textCard(x.title, x.text, `x${i}`)).join("")}
+      ${extra.map((x, i) => textCard(x.title, x.text, `x${i}`, x.forum && t.forumUrl)).join("")}
+      ${text ? `<div id="out"></div>` : ""}
       <div class="card forum-card"><div class="card-head"><h2>Пост на форуме</h2>${doc.data._forum ? `<a class="btn small ghost" href="${e(doc.data._forum)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : ""}</div>
         ${mine ? `<form id="ff" class="row" autocomplete="off"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
         <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div>` : `<p class="muted">${doc.data._forum ? e(doc.data._forum) : "Ссылка не указана."}</p>`}</div>
-      <div id="out"></div>`);
+      ${text ? "" : `<div id="out"></div>`}`);
     bindCopy();
     if (mine) document.getElementById("ff").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -655,13 +662,15 @@
     const btns = document.getElementById("btns");
     if (text) showText(document.getElementById("out"), t.render(doc.data, lawyer), btns);
     else await showPages(document.getElementById("out"), doc.template, doc.data, lawyer, btns);
+    if (t.forumUrl) btns.insertAdjacentHTML("beforeend", forumBtn(t.forumUrl, "btn ghost"));
     if (mine) btns.insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">${icon("edit")}Изменить</a>`);
   }
 
   // карточка с готовым текстом и кнопкой «Скопировать»
-  function textCard(title, text, key) {
+  const forumBtn = (url, cls = "btn small ghost") => (url ? `<a class="${cls}" href="${e(url)}" target="_blank" rel="noopener">${icon("forum")}Перейти на форум ↗</a>` : "");
+  function textCard(title, text, key, forum) {
     return `<div class="card text-card"><div class="card-head"><h2>${e(title)}</h2>
-        <button type="button" class="btn small" data-copy="${key}">${icon("copy")}Скопировать</button></div>
+        <span class="row">${forumBtn(forum)}<button type="button" class="btn small" data-copy="${key}">${icon("copy")}Скопировать</button></span></div>
       <textarea class="bb" id="txt-${key}" readonly rows="${Math.min(40, text.split("\n").length + Math.ceil(text.length / 400) + 1)}">${e(text)}</textarea></div>`;
   }
   function bindCopy() {
@@ -672,8 +681,8 @@
     }));
   }
   // готовый текст (BB-код для форума)
-  function showText(out, text, btns) {
-    out.innerHTML = textCard("Готовый текст", text, "main");
+  function showText(out, text, btns, forum) {
+    out.innerHTML = textCard("Готовый текст", text, "main", forum);
     if (btns) btns.innerHTML = `<button class="btn" data-copy="main">${icon("copy")}Скопировать текст</button>`;
     bindCopy();
   }

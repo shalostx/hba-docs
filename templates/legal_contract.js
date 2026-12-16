@@ -20,6 +20,10 @@ HBA.registerTemplate({
     { name: "client_phone", label: "Телефон доверителя", type: "text", placeholder: "352-62-85", required: true },
     { name: "client_discord", label: "Discord доверителя", type: "text", placeholder: "buxanich", required: true,
       hint: "В договоре будет указан как email: username@sa.com" },
+    { name: "client_passport_link", label: "Ссылка на паспорт доверителя", type: "url", placeholder: "https://imgur.com/...", required: true,
+      hint: "Для кода форума: «Ксерокопия паспорта клиента»" },
+    { name: "signing_link", label: "Ссылка на отыгровку заключения договора", type: "url", placeholder: "https://imgur.com/...", required: true,
+      hint: "Для кода форума: «Подтверждение заключения договора»" },
   ],
   css: `
 .doc-legal_contract { font-family: "DocSerif", serif; font-size: 10.4pt; line-height: 1.42; color: #111; }
@@ -59,16 +63,20 @@ HBA.registerTemplate({
 .doc-legal_contract .sign .cap { font-style: italic; font-size: 9pt; margin-top: 1.5mm; }
 `,
   // готовые тексты на странице документа: код для форума
+  // раздел форума, куда выкладывается договор (кнопка «Перейти на форум»)
+  forumUrl: "https://forum.gta5rp.com/threads/soglasheniya-na-okazaniye-yuridicheskikh-uslug-fizicheskim-i-yuridicheskim-litsam.3427101/page-1000",
   texts(v, lawyer) {
     const n = (i) => `[COLOR=rgb(191, 55, 144)][I]${i}[/I][/COLOR]`;
-    const passport = lawyer.passport_link ? `[URL='${String(lawyer.passport_link).replace(/'/g, "%27")}']копия паспорта[/URL]` : "";
-    return [{ title: "Код для форума", text: [
+    const link = (url, text) => (url ? `[URL='${String(url).trim().replace(/'/g, "%27")}']${text}[/URL]` : "");
+    return [{ title: "Код для форума", forum: true, text: [
       `${n(1)}. Имя и фамилия адвоката: ${lawyer.full_name || ""}`,
-      `${n(2)}. Номер договора: ${v.number || ""}`,
-      `${n(3)}. Ксерокопия паспорта адвоката: ${passport}`,
+      `${n(2)}. Номер договора (только цифры): ${String(v.number || "").replace(/\D/g, "")}`,
+      `${n(3)}. Ксерокопия паспорта адвоката (включая страницу лицензий): ${link(lawyer.passport_link, "копия паспорта")}`,
       `${n(4)}. Имя и фамилия клиента: ${v.client_name || ""}`,
-      `${n(5)}. Дата заключение договора: ${HBA.dateShort(v.date)}`,
-      `${n(6)}. Копия положений договора: `,
+      `${n(5)}. Ксерокопия паспорта клиента: ${link(v.client_passport_link, "копия паспорта")}`,
+      `${n(6)}. Дата заключение договора: ${HBA.dateShort(v.date)}`,
+      `${n(7)}. Подтверждение заключения договора ((скрин с отыгровкой)): ${link(v.signing_link, "отыгровка")}`,
+      `${n(8)}. Копия положений договора ((скрин с положениями)): `,
     ].join("\n") }];
   },
   render(v, lawyer, { e, images }) {

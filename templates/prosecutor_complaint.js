@@ -17,7 +17,12 @@
     description: "Обращение в прокуратуру: готовый текст для форума.",
     defaultMinGroup: "lawyer",
     title: (d) => `Жалоба в прокуратуру — ${d.client_name}${d.person_name ? ` на ${d.person_name}` : ""}`,
+    forumUrl: "https://forum.gta5rp.com/forums/zhaloby-v-prokuraturu.2265/",
+    // заголовок поста на форуме (отдельно от текста)
+    texts: (v, lawyer) => [{ title: "Заголовок поста", forum: true,
+      text: `ОБРАЩЕНИЕ В ОФИС ГЕНЕРАЛЬНОГО ПРОКУРОРА №${String(v.complaint_number || "").trim()} ОТ АДВОКАТА ${String(lawyer.full_name || "").trim()} В ИНТЕРЕСАХ ГР-А ${String(v.client_name || "").trim()}` }],
     fields: [
+      { name: "complaint_number", label: "Номер жалобы (для заголовка поста)", type: "text", placeholder: "Например: 15", required: true },
       { name: "contract", label: "Юр. договор (номер)", type: "text", placeholder: "LS-1407", required: true,
         lookup: { template: "legal_contract", key: "number", fill: {
           client_name: (d) => d.data.client_name, client_passport: (d) => d.data.client_passport, contract_url: (d) => d.data._forum || "" } } },
