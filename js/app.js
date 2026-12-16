@@ -363,7 +363,7 @@
             <button type="button" class="btn ghost small fl-add">+ ${e(f.addLabel || "Добавить пункт")}</button></div>`
         : f.type === "checkbox"
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
-        : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : ""}">${e(f.label)}
+        : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : ""} ${f.newRow ? "row-start" : ""}">${e(f.label)}
         ${f.type === "textarea" ? `<textarea name="${f.name}" rows="${f.rows || 6}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${e(def(f))}</textarea>`
         : f.type === "url" ? `<input name="${f.name}" type="url" value="${e(def(f))}" placeholder="${e(f.placeholder || "https://")}" ${f.required ? "required" : ""}>`
         : f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>

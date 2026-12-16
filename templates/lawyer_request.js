@@ -29,6 +29,13 @@
   const isCustom = (v) => v.kind === "custom";
   const needsRecipient = (v) => hasPersonal(v) || isCustom(v);
   const badge = (s) => { s = String(s || "").trim(); return s.startsWith("[") ? s : `[${s}]`; };
+  const FACTIONS = ["LSPD", "LSSD", "FIB", "SANG", "USSS", "SASPA"];
+  const clean = (s) => String(s || "").replace(/[\[\]]/g, "").trim(); // квадратные скобки не попадают в текст
+  // фракция сотрудника: из адресата запроса (Шефу LSPD -> LSPD), а если запрос идёт самому сотруднику или адресата нет — из поля
+  const factionOf = (v) => (needsRecipient(v) && v.recipient !== "officer" ? FACTIONS.find((f) => String(v.recipient).includes(f)) : v.officer_faction) || "";
+  // «LSPD с нашивкой GD56334» или «LSPD John Doe»; старые документы (без выбора) — как раньше, в скобках
+  const officerDesc = (v) => !v.officer_type ? badge(v.officer)
+    : `${factionOf(v)}${v.officer_type === "badge" ? " с нашивкой" : ""} ${clean(v.officer)}`.trim();
 
   HBA.registerTemplate({
     id: "lawyer_request",
@@ -47,12 +54,17 @@
         // если такой юр. договор уже создан на сайте, ФИО клиента подставится из него
         lookup: { template: "legal_contract", key: "number", fill: { client_name: (d) => d.data.client_name } } },
       { name: "client_name", label: "ФИО клиента", type: "text", placeholder: "Bin Schmidtev", required: true },
-      { name: "officer", label: "ФИО / нашивка сотрудника", type: "text", placeholder: "LSPD | Inst PAI | GD56334", required: true },
+      { name: "officer_type", label: "Как указать сотрудника", type: "select", default: "badge", required: true,
+        options: [{ value: "badge", label: "По нашивке" }, { value: "name", label: "По имени и фамилии" }] },
+      { name: "officer", label: "Нашивка или имя и фамилия сотрудника", type: "text", placeholder: "GD56334 или John Doe", required: true,
+        hint: "Скобки не нужны, в тексте будет «LSPD с нашивкой GD56334» или «LSPD John Doe»" },
       { name: "act_date", label: "Дата действий", type: "date", required: true, default: "today", when: hasVideo },
       { name: "time_from", label: "Время действий: с", type: "time", placeholder: "12:21", required: true, when: hasVideo },
       { name: "time_to", label: "Время действий: по", type: "time", placeholder: "12:26", required: true, when: hasVideo },
       { name: "items", label: "Пункты запроса (какую информацию запрашиваете)", type: "list", placeholder: "Например: записи камер наблюдения у здания LSPD за 13.10.2026", required: true, when: isCustom },
-      { name: "recipient", label: "Кому направлен запрос", type: "select", options: RECIPIENTS, default: "Шефу LSPD", required: true, when: needsRecipient },
+      { name: "recipient", label: "Кому направлен запрос", type: "select", options: RECIPIENTS, default: "Шефу LSPD", required: true, when: needsRecipient, newRow: true },
+      { name: "officer_faction", label: "Фракция сотрудника", type: "select", default: "LSPD", required: true,
+        options: FACTIONS.map((f) => ({ value: f, label: f })), when: (v) => !needsRecipient(v) || v.recipient === "officer" },
       { name: "deputies", label: "Заместители тоже?", type: "checkbox", default: true, when: (v) => needsRecipient(v) && v.recipient !== "officer" },
     ],
     css: `
@@ -84,7 +96,7 @@
     texts(v, lawyer) {
       const toOfficer = hasVideo(v) || (needsRecipient(v) && v.recipient === "officer");
       if (!toOfficer) return [];
-      const name = String(v.officer || "").replace(/^\[|\]$/g, "").trim();
+      const name = v.officer_type === "name" ? clean(v.officer) : v.officer_type ? officerDesc(v) : String(v.officer || "").replace(/^\[|\]$/g, "").trim();
       const what = hasVideo(v)
         ? `предоставить видеозапись процессуальных действий в отношении ${v.client_name} за период ${HBA.dateShort(v.act_date)} с ${v.time_from} по ${v.time_to}`
         : `предоставить информацию, указанную в адвокатском запросе, по делу ${v.client_name}`;
@@ -96,7 +108,8 @@
       const date = e(dateUs(v.date));
       const position = e(lawyer.position || "Адвокат");
       const sideTitle = e(lawyer.position_en || "Lawyer");
-      const client = e(v.client_name), officer = e(badge(v.officer));
+      const client = e(v.client_name), officer = e(officerDesc(v));
+      const officerTo = v.officer_type ? `сотруднику ${officer}` : officer; // кому: «направлен сотруднику LSPD с нашивкой …»
       const email = e(HBA.discordEmail(lawyer.discord));
       const items = [];
       let videoRef = "", personalRef = "";
@@ -114,11 +127,11 @@
       }
       if (isCustom(v)) (v.items || []).forEach((x) => items.push(e(x)));
       // адресат: руководитель (и его заместители) или сам сотрудник
-      const target = v.recipient === "officer" ? officer : `${e(v.recipient)}${v.deputies ? " и его заместителям" : ""}`;
+      const target = v.recipient === "officer" ? officerTo : `${e(v.recipient)}${v.deputies ? " и его заместителям" : ""}`;
       const to = [];
       if (isCustom(v)) to.push(`Адвокатский запрос о предоставлении информации (${items.map((_, i) => `п. ${i + 1}`).join(", ")}) направлен ${target}.`);
       if (personalRef) to.push(`Адвокатский запрос о предоставлении личных данных (${personalRef}) направлен ${target}.`);
-      if (videoRef) to.push(`Адвокатский запрос о предоставлении видеофиксации (${videoRef}) направлен ${officer}.`);
+      if (videoRef) to.push(`Адвокатский запрос о предоставлении видеофиксации (${videoRef}) направлен ${officerTo}.`);
       return `<div class="sheet">
   <img class="seal" src="${images.seal}" alt="">
   <div class="rule2"></div>
