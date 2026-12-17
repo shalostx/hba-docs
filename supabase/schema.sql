@@ -14,6 +14,7 @@ insert into public.groups (id, name, name_ru, level) values
   ('admin', 'Admin', 'Администратор', 100),
   ('head', 'Head of the Bar Association', 'Глава Коллегии Адвокатов', 80),
   ('deputy', 'Deputy Head of the Bar Association', 'Заместитель Главы Коллегии Адвокатов', 60),
+  ('senior', 'Senior Lawyer', 'Старший Адвокат', 30),
   ('lawyer', 'Lawyer', 'Адвокат', 10)
 on conflict (id) do nothing;
 update public.groups set name_ru = 'Администратор' where id = 'admin' and name_ru = '';
@@ -165,8 +166,8 @@ begin
       raise exception 'Нельзя убрать последнего admin';
     end if;
   elsif public.is_head() then
-    if target = auth.uid() or cur not in ('lawyer', 'deputy') or new_group not in ('lawyer', 'deputy') then
-      raise exception 'Глава может только назначать заместителей и снимать их до адвоката';
+    if target = auth.uid() or cur not in ('lawyer', 'senior', 'deputy') or new_group not in ('lawyer', 'senior', 'deputy') then
+      raise exception 'Глава может только назначать адвокатов, старших адвокатов и заместителей';
     end if;
   else
     raise exception 'Только admin может менять группы';

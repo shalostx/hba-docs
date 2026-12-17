@@ -19,6 +19,7 @@ window.Store = (() => {
     { id: "admin", name: "Admin", name_ru: "Администратор", level: 100 },
     { id: "head", name: "Head of the Bar Association", name_ru: "Глава Коллегии Адвокатов", level: 80 },
     { id: "deputy", name: "Deputy Head of the Bar Association", name_ru: "Заместитель Главы Коллегии Адвокатов", level: 60 },
+    { id: "senior", name: "Senior Lawyer", name_ru: "Старший Адвокат", level: 30 },
     { id: "lawyer", name: "Lawyer", name_ru: "Адвокат", level: 10 },
   ];
 
@@ -125,6 +126,7 @@ window.Store = (() => {
       Object.values(db.users || {}).forEach((u) => { if (u.profile.group_id === "hba-high") u.profile.group_id = "deputy"; });
       delete db.access;
     }
+    if (!db.groups.some((g) => g.id === "senior")) db.groups.push(DEFAULT_GROUPS.find((g) => g.id === "senior"));
     if (!db.access) {
       db.access = {};
       Object.values(HBA.templates).forEach((t) => { if (t.defaultMinGroup) db.access[t.id] = t.defaultMinGroup; });
@@ -232,8 +234,8 @@ window.Store = (() => {
     async setUserGroup(id, group) {
       const db = load();
       if (isHead(db) && !isAdmin(db)) {
-        if (id === me() || !["lawyer", "deputy"].includes(db.users[id].profile.group_id) || !["lawyer", "deputy"].includes(group))
-          throw new Error("Глава может только назначать заместителей и снимать их до адвоката");
+        if (id === me() || !["lawyer", "senior", "deputy"].includes(db.users[id].profile.group_id) || !["lawyer", "senior", "deputy"].includes(group))
+          throw new Error("Глава может только назначать адвокатов, старших адвокатов и заместителей");
         db.users[id].profile.group_id = group; log(db, "Смена группы", nameOf(db, id), group); save(db); return;
       }
       needAdmin(db);

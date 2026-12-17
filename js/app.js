@@ -279,7 +279,7 @@
         <label>Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(p.passport_link || "")}" placeholder="https://imgur.com/a/...">
           <small class="muted">Используется в текстах для форума («копия паспорта»).</small></label>
         <label>Группа (должность)<input value="${e(groupOf(p.group_id).name)}${groupOf(p.group_id).name_ru ? ` (${e(groupOf(p.group_id).name_ru)})` : ""}" readonly>
-          <small class="muted">Назначает администратор (заместителей — Глава). Название группы — ваша должность в документах.</small></label>
+          <small class="muted">Назначает администратор (адвокатов, старших адвокатов и заместителей — также Глава). Название группы — ваша должность в документах.</small></label>
       </div>
       <h2 style="margin-top:8px">Подпись</h2>
       <div class="sig-current" id="sigcur"></div>
@@ -993,13 +993,13 @@
     const users = await Store.listStaff();
     const opt = (id, sel) => `<option value="${id}" ${sel === id ? "selected" : ""}>${e(groupOf(id).name_ru || groupOf(id).name)}</option>`;
     shell("staff", "Сотрудники", `<div class="card"><div class="card-head"><h2>Сотрудники Коллегии</h2><span class="muted">${users.length}</span></div>
-      <p class="muted" style="margin-top:-6px">Глава может назначить адвоката заместителем или снять заместителя до адвоката. Остальные группы меняет администратор.</p>
+      <p class="muted" style="margin-top:-6px">Глава может назначать сотрудников адвокатом, старшим адвокатом или заместителем. Остальные группы меняет администратор.</p>
       <div id="msg"></div>
       <table><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th></tr>
       ${users.map((u) => `<tr><td>${e(u.login || u.username || "—")}</td><td>${e(u.full_name || "—")}</td>
         <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
-        <td>${u.id !== profile.id && ["lawyer", "deputy"].includes(u.group_id)
-          ? `<select data-staff="${e(u.id)}">${opt("lawyer", u.group_id)}${opt("deputy", u.group_id)}</select>` : groupPill(u.group_id)}</td></tr>`).join("")}
+        <td>${u.id !== profile.id && ["lawyer", "senior", "deputy"].includes(u.group_id)
+          ? `<select data-staff="${e(u.id)}">${opt("lawyer", u.group_id)}${opt("senior", u.group_id)}${opt("deputy", u.group_id)}</select>` : groupPill(u.group_id)}</td></tr>`).join("")}
       </table></div>`);
     document.querySelectorAll("[data-staff]").forEach((sel) => (sel.onchange = async () => {
       try { await Store.setUserGroup(sel.dataset.staff, sel.value); msg(`<div class="ok">Группа изменена</div>`); }
