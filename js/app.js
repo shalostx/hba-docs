@@ -797,14 +797,26 @@
     const name = (i) => `${base}_p${i + 1}.png`;
     const one = pngs.length === 1;
     out.innerHTML = `<div class="pages">${pngs.map((p, i) => `<div class="page panel"><img src="${p}" alt="Страница ${i + 1}" title="Открыть крупно">
-      <button class="btn small" data-png="${i}">${icon("download")}Скачать${one ? "" : ` страницу ${i + 1}`}</button><small class="muted">${e(name(i))}</small></div>`).join("")}</div>`;
+      <span class="row"><button class="btn small" data-png="${i}">${icon("download")}Скачать${one ? "" : ` страницу ${i + 1}`}</button>
+      <button class="btn small ghost" data-cpng="${i}">${icon("copy")}Копировать</button></span><small class="muted">${e(name(i))}</small></div>`).join("")}</div>`;
     out.querySelectorAll(".page img").forEach((img, i) => (img.onclick = () => openViewer(pngs, i)));
     const get = async (i) => HBA.download(await (await fetch(pngs[i])).blob(), name(i));
     if (btns) btns.innerHTML = one
-      ? `<button class="btn" data-png="0">${icon("download")}Скачать картинку</button>`
+      ? `<button class="btn" data-png="0">${icon("download")}Скачать картинку</button><button class="btn ghost" data-cpng="0">${icon("copy")}Копировать картинку</button>`
       : `<button class="btn" id="all">${icon("download")}Скачать все страницы (${pngs.length})</button>
          ${pngs.map((_, i) => `<button class="btn ghost" data-png="${i}">${icon("download")}Страница ${i + 1}</button>`).join("")}`;
     document.querySelectorAll("[data-png]").forEach((b) => (b.onclick = () => get(+b.dataset.png)));
+    // копирование картинки в буфер обмена (потом Ctrl+V в Discord, на форум и т.д.)
+    document.querySelectorAll("[data-cpng]").forEach((b) => (b.onclick = async () => {
+      const old = b.innerHTML;
+      try {
+        if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error("no clipboard");
+        const blob = fetch(pngs[+b.dataset.cpng]).then((r) => r.blob());
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        b.textContent = "Скопировано ✓";
+      } catch { b.textContent = "Браузер не дал скопировать, скачайте"; }
+      setTimeout(() => (b.innerHTML = old), 1800);
+    }));
     const all = document.getElementById("all");
     if (all) all.onclick = async () => {
       all.disabled = true;
