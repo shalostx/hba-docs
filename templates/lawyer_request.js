@@ -77,19 +77,23 @@
 .doc-lawyer_request .head .h2 { font-size: 15.6pt; }
 .doc-lawyer_request .reg { position: absolute; left: 15.8mm; top: 41.5mm; font-size: 9.9pt; line-height: 4.9mm; }
 .doc-lawyer_request .rule1 { position: absolute; left: 15.8mm; right: 15.8mm; top: 58mm; border-top: 0.4mm solid #111; }
-.doc-lawyer_request .body { position: absolute; left: 15.8mm; right: 15.8mm; top: 60.6mm; display: flex; }
+/* текст, подпись и низ идут потоком: подпись всегда ниже текста, при коротком тексте стоит на прежнем месте (220.5mm) */
+.doc-lawyer_request .flow { position: absolute; left: 15.8mm; right: 15.8mm; top: 60.6mm; bottom: 12.2mm; display: flex; flex-direction: column; }
+.doc-lawyer_request .body { display: flex; box-sizing: border-box; min-height: 159.9mm; padding-bottom: 2mm; flex: 0 0 auto; }
+/* длинный запрос: секции плотнее, чтобы всё влезло на страницу */
+.doc-lawyer_request .compact .sec { margin-top: 3.6mm; }
 .doc-lawyer_request .side { width: 23.6mm; flex: 0 0 23.6mm; font-weight: bold; font-size: 11.3pt; line-height: 8mm; }
 .doc-lawyer_request .txt { flex: 1; }
 .doc-lawyer_request .ttl { font-weight: bold; font-size: 11.3pt; line-height: 6.3mm; }
 .doc-lawyer_request .lead { font-weight: bold; font-size: 9.9pt; line-height: 5.15mm; margin: 0.8mm 0 0; }
 .doc-lawyer_request .sec { font-size: 9.9pt; line-height: 5.18mm; margin: 6.3mm 0 0; }
-.doc-lawyer_request .sign { position: absolute; left: 15.8mm; right: 15.8mm; top: 220.5mm; height: 26mm; }
+.doc-lawyer_request .sign { position: relative; height: 26mm; flex: 0 0 auto; }
 .doc-lawyer_request .sign .pos { position: absolute; left: 0; top: 10.2mm; width: 50mm; font-size: 11pt; line-height: 5.6mm; }
 .doc-lawyer_request .sign .art { position: absolute; left: 50%; transform: translateX(-50%); width: 60mm; top: 0; height: 26mm; display: flex; align-items: center; justify-content: center; }
 .doc-lawyer_request .sign .art img { max-width: 60mm; max-height: 22mm; }
 .doc-lawyer_request .sign .art .script { font-family: "Signature", cursive; font-size: 30pt; white-space: nowrap; color: #111; }
 .doc-lawyer_request .sign .who { position: absolute; right: 0; top: 10.2mm; font-size: 11pt; line-height: 5.6mm; }
-.doc-lawyer_request .foot { position: absolute; left: 0; right: 0; top: 256.4mm; text-align: center; font-size: 10.3pt; line-height: 5.9mm; }
+.doc-lawyer_request .foot { margin-top: auto; text-align: center; font-size: 10.3pt; line-height: 5.9mm; }
 `,
     // уведомление сотруднику через игровую почту, если часть запроса направлена ему лично
     forumUrl: "https://forum.gta5rp.com/threads/advokat-skiye-zaprosy-advokatov-shtata-san-andreas.3427099/page-1000",
@@ -138,6 +142,7 @@
   <div class="head"><div class="h1">STATE OF SAN ANDREAS</div><div class="h2">BAR ASSOCIATION</div></div>
   <div class="reg"><b>San Andreas Register</b><br>No. ${e(v.number)}<br>${date}</div>
   <div class="rule1"></div>
+  <div class="flow${items.join("").length > 700 ? " compact" : ""}">
   <div class="body">
     <div class="side">Title —<br>${sideTitle}</div>
     <div class="txt">
@@ -155,6 +160,7 @@
     <div class="who">${e(nameCaps(lawyer.full_name))}</div>
   </div>
   <div class="foot">SAN ANDREAS CAPITOL<br><i>${date}</i></div>
+  </div>
 </div>`;
     },
   });
