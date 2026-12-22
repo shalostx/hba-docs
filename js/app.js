@@ -73,9 +73,11 @@
   }
 
   // ---------- каркас ----------
+  let shownHash = null; // адрес показанной вкладки: при переходе на другую страница открывается сверху
   function shell(active, title, body) {
     const nav = (href, key, ic, text) => `<a href="${href}" class="${active === key ? "active" : ""}">${icon(ic)}${text}</a>`;
     const nick = profile.login || profile.username || profile.discord || "user";
+    const navTop = document.querySelector(".nav")?.scrollTop || 0; // на низких экранах меню прокручивается отдельно
     $root.innerHTML = `<div class="app">
       <aside class="sidebar">
         <a class="logo" href="#/"><span class="logo-mark">H</span><b>HBA Docs</b></a>
@@ -108,6 +110,8 @@
         <div id="view">${flash ? `<div class="ok">${e(flash)}</div>` : ""}${body}</div>
       </div></div>`;
     flash = "";
+    document.querySelector(".nav").scrollTop = navTop;
+    if (shownHash !== location.hash) { shownHash = location.hash; window.scrollTo(0, 0); }
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
   }
 
@@ -406,6 +410,12 @@
       ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
       : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
       : `<input type="text" data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`;
+    const dateInput = (attrs, picker, value = "") => `<span class="date-field">
+          <input ${attrs} type="text" inputmode="numeric" maxlength="10" placeholder="дд/мм/гггг"
+            pattern="\\d{2}/\\d{2}/\\d{4}" title="Формат: день/месяц/год, например 13/10/2026" value="${e(value)}">
+          <span class="cal" title="Выбрать в календаре">${icon("cal")}<input type="date" tabindex="-1" ${picker}></span></span>`;
+    // список карточками (cards: true): у каждой колонки подпись, есть колонки-даты
+    const cellHtml = (c) => `<label data-col="${c.key}">${e(c.label)}${c.type === "date" ? dateInput(`data-k="${c.key}"`, `data-for-k="${c.key}"`) : colHtml(c)}</label>`;
     shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `<div class="card">
       ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
@@ -422,11 +432,7 @@
             `<option value="${e(o.value)}" ${String(def(f)) === o.value ? "selected" : ""}>${e(o.label)}</option>`).join("")}</select>`
         : f.type === "time" ? `<input name="${f.name}" type="text" inputmode="numeric" maxlength="5" placeholder="чч:мм"
             pattern="([01]\\d|2[0-3]):[0-5]\\d" title="Формат: часы:минуты, например 12:21" value="${e(def(f))}" ${f.required ? "required" : ""}>`
-        : f.type === "date" ? `<span class="date-field">
-          <input name="${f.name}" type="text" inputmode="numeric" maxlength="10" placeholder="дд/мм/гггг"
-            pattern="\\d{2}/\\d{2}/\\d{4}" title="Формат: день/месяц/год, например 13/10/2026"
-            value="${e(HBA.toDmy(def(f)))}" ${f.required ? "required" : ""}>
-          <span class="cal" title="Выбрать в календаре">${icon("cal")}<input type="date" tabindex="-1" data-for="${f.name}"></span></span>`
+        : f.type === "date" ? dateInput(`name="${f.name}" ${f.required ? "required" : ""}`, `data-for="${f.name}"`, HBA.toDmy(def(f)))
         : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
           value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
         ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
@@ -448,8 +454,7 @@
       form[f.wordsFrom].addEventListener("input", () => { if (auto) form[f.name].value = dollarsToWords(form[f.wordsFrom].value); });
     });
     // поля дат: ввод день/месяц/год с автоматическими «/», плюс выбор в календаре
-    t.fields.filter((f) => f.type === "date").forEach((f) => {
-      const input = form[f.name], picker = form.querySelector(`input[data-for="${f.name}"]`);
+    const bindDate = (input, picker) => {
       input.addEventListener("input", (ev) => {
         if (ev.inputType && ev.inputType.startsWith("delete")) return;
         const d = input.value.replace(/\D/g, "").slice(0, 8);
@@ -468,7 +473,8 @@
         input.value = HBA.toDmy(picker.value); input.setCustomValidity("");
         input.dispatchEvent(new Event("change", { bubbles: true }));
       });
-    });
+    };
+    t.fields.filter((f) => f.type === "date").forEach((f) => bindDate(form[f.name], form.querySelector(`input[data-for="${f.name}"]`)));
     if (form.date && form.period_from) form.date.addEventListener("change", () => (form.period_from.value = form.date.value));
 
     // время: ввод чч:мм с автоматическим «:»
@@ -484,9 +490,16 @@
     const isText = (c) => !c.type || c.type === "text";
     const readRow = (f, r) => Object.fromEntries(f.columns.map((c) => {
       const el = r.querySelector(`[data-k="${c.key}"]`);
+      if (c.type === "date") return [c.key, HBA.fromDmy(el.value)];
       return [c.key, c.type === "checkbox" ? el.checked && !el.closest("[data-col]").hidden : el.value.trim()];
     }));
-    const rowFilled = (f, o) => f.columns.filter(isText).some((c) => o[c.key]);
+    const rowFilled = (f, o) => f.columns.filter((c) => isText(c) || (f.cards && c.type !== "select" && c.type !== "checkbox")).some((c) => o[c.key]);
+    // незаполненные обязательные колонки строки; в карточках проверяются и ссылки, а скрытые колонки пропускаются
+    const cellBad = (f, c, o) => {
+      if (!f.cards) return c.required && isText(c) && !o[c.key];
+      if (c.when && !c.when(o)) return false;
+      return (c.required && !o[c.key]) || (c.type === "url" && !!o[c.key] && !/^https?:\/\/\S+$/i.test(o[c.key]));
+    };
     t.fields.filter((f) => f.type === "list").forEach((f) => {
       const box = form.querySelector(`[data-list="${f.name}"]`);
       const applyWhen = (r) => {
@@ -495,16 +508,18 @@
       };
       const row = (val = "") => {
         const r = document.createElement("div");
-        r.className = "fl-row";
-        r.innerHTML = `<span class="fl-n"></span>${f.columns ? f.columns.map(colHtml).join("") : `<input type="text" placeholder="${e(f.placeholder || "")}">`}
+        r.className = `fl-row${f.cards ? " fl-card" : ""}`;
+        const cols = f.columns ? f.columns.map(f.cards ? cellHtml : colHtml).join("") : `<input type="text" placeholder="${e(f.placeholder || "")}">`;
+        r.innerHTML = `<span class="fl-n"></span>${f.cards ? "" : cols}
           <span class="fl-btns"><button type="button" class="btn ghost small" data-m="up" title="Выше">↑</button>
           <button type="button" class="btn ghost small" data-m="down" title="Ниже">↓</button>
-          <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button></span>`;
+          <button type="button" class="btn ghost small" data-m="del" title="Удалить">✕</button></span>${f.cards ? cols : ""}`;
         if (f.columns) {
           f.columns.forEach((c) => {
             const el = r.querySelector(`[data-k="${c.key}"]`), x = val && val[c.key];
             if (c.type === "checkbox") el.checked = !!x;
             else if (c.type === "select") el.value = x || c.options[0].value;
+            else if (c.type === "date") { el.value = HBA.toDmy(x); bindDate(el, r.querySelector(`[data-for-k="${c.key}"]`)); }
             else el.value = x || "";
           });
           r.addEventListener("change", () => applyWhen(r));
@@ -584,8 +599,8 @@
           if (!f.columns) return;
           [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)].forEach((r, i) => {
             const o = readRow(f, r);
-            const bad = rowFilled(f, o) && f.columns.some((c) => c.required && isText(c) && !o[c.key]);
-            f.columns.filter((c) => c.required && isText(c)).forEach((c) => r.querySelector(`[data-k="${c.key}"]`).classList.toggle("bad", rowFilled(f, o) && !o[c.key]));
+            const bad = rowFilled(f, o) && f.columns.some((c) => cellBad(f, c, o));
+            f.columns.filter((c) => f.cards || (c.required && isText(c))).forEach((c) => r.querySelector(`[data-k="${c.key}"]`).classList.toggle("bad", rowFilled(f, o) && !!cellBad(f, c, o)));
             if (bad) out.push(`${f.label.split(":")[0]}, строка ${i + 1}`);
           });
           return;
@@ -860,26 +875,58 @@
     groups.map((g) => `<option value="${e(g.id)}" ${g.id === sel ? "selected" : ""}>${e(g.name)} (уровень ${g.level})</option>`).join("");
   const userName = (u) => u.full_name || u.login || u.username || u.discord || "—";
 
+  // поиск и сортировка списка пользователей; выбор сохраняется, пока открыт сайт
+  const USER_SORTS = {
+    group: { name: "По группе", desc: true, dirs: ["Сначала младшие", "Сначала старшие"], cmp: (a, b) => groupOf(a.group_id).level - groupOf(b.group_id).level },
+    name: { name: "По имени", desc: false, dirs: ["От А до Я", "От Я до А"], cmp: (a, b) => byUserName(a, b) },
+    date: { name: "По дате регистрации", desc: true, dirs: ["Сначала старые", "Сначала новые"], cmp: (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0) },
+  };
+  const byUserName = (a, b) => userName(a).localeCompare(userName(b), "ru", { sensitivity: "base", numeric: true });
+  const userList = { q: "", sort: "group", desc: true };
+  const sortUsers = (users) => users.slice().sort((a, b) => (userList.desc ? -1 : 1) * USER_SORTS[userList.sort].cmp(a, b) || byUserName(a, b));
+  const userHaystack = (u, extra) => [u.login, u.username, u.full_name, u.discord, u.passport, groupOf(u.group_id).name, groupOf(u.group_id).name_ru, extra]
+    .filter(Boolean).join(" ").toLowerCase();
+
   async function viewUsers() {
     const [users, bans] = await Promise.all([Store.listUsers(), Store.listBans().catch(() => [])]);
     const banOf = (u) => bans.find((b) => b.user_id === u.id);
-    shell("users", "Пользователи", `<div class="card"><div class="card-head"><h2>Все пользователи</h2><span class="muted">${users.length}</span></div>
+    shell("users", "Пользователи", `<div class="card"><div class="card-head"><h2>Все пользователи <span class="muted" id="ucount"></span></h2>
+        <span class="row users-tools"><span class="search">${icon("search")}<input type="search" id="uq" value="${e(userList.q)}" placeholder="Поиск: логин, ФИО, группа…" autocomplete="off"></span>
+          <select id="usort" aria-label="Сортировка">${Object.entries(USER_SORTS).map(([k, s]) => `<option value="${k}" ${k === userList.sort ? "selected" : ""}>${s.name}</option>`).join("")}</select>
+          <button type="button" class="btn small ghost" id="udir"></button></span></div>
       <div id="msg"></div>
-      <table class="users"><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th><th></th></tr>
-      ${users.map((u) => { const b = banOf(u), me = u.id === profile.id;
-        return `<tr class="${b ? "banned" : ""}"><td>${u.login ? e(u.login) : `${e(u.username || "—")} <span class="muted">(Discord, логин не задан)</span>`}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
+      <div class="table-scroll"><table class="users"><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th><th></th></tr>
+      ${sortUsers(users).map((u) => { const b = banOf(u), me = u.id === profile.id;
+        return `<tr class="${b ? "banned" : ""}" data-uid="${e(u.id)}" data-q="${e(userHaystack(u, b && "в чс"))}"><td>${u.login ? e(u.login) : `${e(u.username || "—")} <span class="muted">(Discord, логин не задан)</span>`}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
         <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
-        <td><select data-user="${e(u.id)}">${groupOptions(u.group_id)}</select></td>
+        <td><select data-user="${e(u.id)}">${groups.map((g) => `<option value="${e(g.id)}" ${g.id === u.group_id ? "selected" : ""}>${e(g.name)}</option>`).join("")}</select></td>
         <td class="actions"><a href="#/admin/user/${e(u.id)}">Профиль</a><a href="#/admin/user/${e(u.id)}/docs">Документы</a>
-          ${me || u.group_id === "admin" ? "" : b ? `<button class="link" data-unban="${b.id}">Разблокировать</button>` : `<button class="link danger" data-ban="${e(u.id)}" data-name="${e(userName(u))}">В ЧС</button>`}
+          ${me || u.group_id === "admin" ? "" : b ? `<button class="link" data-unban="${b.id}" title="Разблокировать">Из ЧС</button>` : `<button class="link danger" data-ban="${e(u.id)}" data-name="${e(userName(u))}">В ЧС</button>`}
           ${me ? "" : `<button class="link danger" data-deluser="${e(u.id)}" data-name="${e(userName(u))}">Удалить</button>`}</td></tr>`; }).join("")}
-      </table></div>`);
+      </table></div><p class="muted hidden" id="nothing">Никого не найдено.</p></div>`);
+    const uq = document.getElementById("uq"), usort = document.getElementById("usort"), udir = document.getElementById("udir");
+    const rows = new Map([...document.querySelectorAll("tr[data-uid]")].map((tr) => [tr.dataset.uid, tr]));
+    const filterUsers = () => {
+      const words = userList.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      rows.forEach((tr) => { const ok = words.every((w) => tr.dataset.q.includes(w)); tr.hidden = !ok; shown += ok; });
+      document.getElementById("ucount").textContent = words.length ? `${shown} из ${users.length}` : users.length;
+      document.getElementById("nothing").classList.toggle("hidden", shown > 0);
+    };
+    const orderUsers = () => {
+      udir.textContent = `${userList.desc ? "↓" : "↑"} ${USER_SORTS[userList.sort].dirs[+userList.desc]}`;
+      sortUsers(users).forEach((u) => { const tr = rows.get(u.id); tr.parentNode.appendChild(tr); });
+    };
+    uq.oninput = () => { userList.q = uq.value; filterUsers(); };
+    usort.onchange = () => { userList.sort = usort.value; userList.desc = USER_SORTS[usort.value].desc; orderUsers(); };
+    udir.onclick = () => { userList.desc = !userList.desc; orderUsers(); };
+    orderUsers(); filterUsers();
     const reload = async (ok) => { await viewUsers(); if (ok) msg(`<div class="ok">${e(ok)}</div>`); };
     document.querySelectorAll("[data-user]").forEach((s) => (s.onchange = async () => {
       try {
         await Store.setUserGroup(s.dataset.user, s.value);
-        msg(`<div class="ok">Группа изменена</div>`);
         if (s.dataset.user === profile.id) { profile = null; route(); }
+        else await reload("Группа изменена");
       } catch (x) { await viewUsers(); msg(err(x.message)); }
     }));
     document.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = async () => {
