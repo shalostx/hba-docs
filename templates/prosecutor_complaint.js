@@ -13,6 +13,63 @@
   const accused = (d) => (Array.isArray(d.people) ? d.people : d.person_name || d.person_org || d.person_badge
     ? [{ name: d.person_name, org: d.person_org, badge: d.person_badge }] : []).filter((x) => x && (x.name || x.org || x.badge));
 
+  // ---------- внутренние шаблоны жалобы ----------
+  const PRESETS = [
+    { value: "custom", label: "Свой шаблон" },
+    { value: "request_ignored", label: "Неисполнение адвокатского запроса" },
+  ];
+  const WHO = [
+    { value: "chiefs", label: "Начальство" },
+    { value: "officer", label: "Сотрудник" },
+    { value: "both", label: "Начальство и сотрудник" },
+  ];
+  const ignored = (v) => v.preset === "request_ignored";
+  const noPreset = (v) => !ignored(v);
+  const withOfficer = (v) => v.who !== "chiefs";
+  const reqNo = (v) => `№${String(v.request_number || "").trim().replace(/^№\s*/, "")}`;
+
+  // данные из адвокатского запроса (документ шаблона lawyer_request)
+  const toOfficerOnly = (d) => d.kind === "video" || d.recipient === "officer";
+  const reqWho = (d) => (toOfficerOnly(d) ? "officer" : d.kind === "both" ? "both" : "chiefs");
+  // в винительном падеже: «требовалось предоставить …»
+  const reqSubject = (d) => ({
+    both: "видеофиксацию процессуальных действий, доказательства и личные данные сотрудника",
+    video: "видеофиксацию процессуальных действий и доказательства",
+    personal: "личные данные сотрудника",
+  }[d.kind] || (d.items || []).join("; "));
+
+  // срок ответа: +1 день от даты и времени запроса
+  const deadline = (v) => {
+    if (!v.request_date) return null;
+    const d = new Date(`${v.request_date}T${/^\d{2}:\d{2}$/.test(v.request_time) ? v.request_time : "00:00"}:00`);
+    d.setDate(d.getDate() + 1);
+    return d;
+  };
+  const p2 = (n) => String(n).padStart(2, "0");
+  const deadlineText = (v) => { const d = deadline(v); return d ? `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()} в ${p2(d.getHours())}:${p2(d.getMinutes())}` : "—"; };
+
+  const autoDescription = (v, lawyer) => {
+    if (!ignored(v) || !v.request_number) return null;
+    const side = { chiefs: "со стороны начальства", officer: "со стороны сотрудника", both: "ни со стороны начальства, ни со стороны сотрудника" }[v.who];
+    return [
+      `${HBA.dateShort(v.request_date) || "—"} в ${v.request_time || "—"} мной, адвокатом ${String(lawyer.full_name || "").trim() || "—"}, в интересах доверителя ${v.client_name || "—"} на основании договора №${v.contract || "—"} был направлен официальный адвокатский запрос ${reqNo(v)}.`,
+      v.request_subject ? `В запросе требовалось предоставить ${v.request_subject.replace(/\.$/, "")}.` : "",
+      `О запросе было сообщено через спец. связь${withOfficer(v) ? ", сотруднику дополнительно направлено почтовое уведомление" : ""}. На личную почту ответов от лиц, указанных в пункте 3, не поступило.`,
+      `Согласно ст. 3.1 закона «Об адвокатуре и адвокатской деятельности в штате Сан-Андреас» срок ответа на запрос составляет 1 день. Срок истёк ${deadlineText(v)}, однако ${side} ответа ${v.who === "both" ? "не поступило" : "так и не поступило"}, запрошенная информация не предоставлена, об отказе с указанием причин не сообщено.`,
+      `В указанных действиях (бездействии) усматриваются признаки преступления, предусмотренного ч. 2 ст. 16.10 Уголовного кодекса штата Сан-Андреас, а именно «неисполнение представителем власти, государственным служащим, муниципальным служащим, а также служащим государственного или муниципального учреждения, коммерческой или иной организации вступивших в законную силу приговора суда, постановления Офиса генерального прокурора или иного органа следствия, официального адвокатского запроса или выданного ордера, решения суда или иного судебного акта, а равно воспрепятствование их исполнению».`,
+      `На основании изложенного прошу Офис генерального прокурора разобраться в сложившейся ситуации, провести проверку по факту неисполнения адвокатского запроса ${reqNo(v)}, дать правовую оценку действиям (бездействию) указанных лиц и привлечь виновных к предусмотренной законом ответственности.`,
+    ].filter(Boolean).join("\n\n");
+  };
+
+  // доказательства шаблона идут первыми, в заданном порядке
+  const evidenceOf = (v) => (ignored(v) ? [
+    { title: `Адвокатский запрос ${reqNo(v)}`, url: v.request_url },
+    { title: "Уведомление в спец. связи", url: v.gov_url },
+    withOfficer(v) && { title: "Почтовое уведомление", url: v.mail_url },
+    { title: "Входящие сообщения на личной почте", url: v.inbox_url },
+    ...(v.evidence_extra || []),
+  ] : v.evidence || []).filter(Boolean);
+
   HBA.registerTemplate({
     id: "prosecutor_complaint",
     output: "text",
@@ -27,37 +84,64 @@
       text: `ОБРАЩЕНИЕ В ОФИС ГЕНЕРАЛЬНОГО ПРОКУРОРА №${String(v.complaint_number || "").trim()} ОТ АДВОКАТА ${String(lawyer.full_name || "").trim()} В ИНТЕРЕСАХ ГР-А ${String(v.client_name || "").trim()}` }],
     fields: [
       { name: "complaint_number", label: "Номер жалобы (для заголовка поста)", type: "text", placeholder: "Например: 15", required: true },
+      { name: "preset", label: "Шаблон жалобы", type: "select", options: PRESETS, default: "custom", required: true },
+      { name: "request_number", label: "Адвокатский запрос (номер)", type: "text", placeholder: "BAR-XXXX", required: true, when: ignored,
+        lookup: { template: "lawyer_request", key: "number", notFound: "Такой запрос не найден, заполните данные вручную", fill: {
+          request_url: (d) => d.data._forum || "", request_date: (d) => HBA.toDmy(d.data.date), request_time: (d) => d.data.time,
+          request_subject: (d) => reqSubject(d.data), who: (d) => reqWho(d.data),
+          // сначала очищаем данные договора, чтобы не остались от другого клиента; затем их подставит номер договора
+          client_name: (d) => d.data.client_name, client_passport: () => "", contract_url: () => "", contract: (d) => d.data.contract } } },
+      { name: "who", label: "Кто не исполнил запрос", type: "select", options: WHO, default: "both", required: true, when: ignored },
+      { name: "request_date", label: "Дата запроса", type: "date", required: true, when: ignored },
+      { name: "request_time", label: "Время запроса (срок ответа: +1 день)", type: "time", required: true, when: ignored },
+      { name: "request_subject", label: "Что требовалось предоставить", type: "text", placeholder: "видеофиксацию процессуальных действий", required: true, wide: true, when: ignored },
       { name: "contract", label: "Юр. договор (номер)", type: "text", placeholder: "LS-1407", required: true,
         lookup: { template: "legal_contract", key: "number", fill: {
           client_name: (d) => d.data.client_name, client_passport: (d) => d.data.client_passport, contract_url: (d) => d.data._forum || "" } } },
       { name: "contract_url", label: "7. Ссылка на пост договора на форуме", type: "url", required: true },
       { name: "client_name", label: "2. Доверитель: имя и фамилия", type: "text", placeholder: "Bin Schmidtev", required: true },
       { name: "client_passport", label: "2. Доверитель: номер паспорта", type: "text", placeholder: "528883", required: true },
-      { name: "people", label: "3. Обвиняемые (если есть): имя и фамилия, организация, идентификационный знак", type: "list", addLabel: "Добавить обвиняемого",
+      { name: "people", label: "3. Обвиняемые (если есть): имя и фамилия, организация, идентификационный знак", type: "list", addLabel: "Добавить обвиняемого", required: ignored,
+        hint: "Каждый обвиняемый отдельной строкой. Имена начальства и сотрудника укажите сами",
         columns: [{ key: "name", label: "Имя и фамилия", placeholder: "Имя и фамилия, например John Doe" },
           { key: "org", label: "Организация", placeholder: "Организация, например LSPD" },
           { key: "badge", label: "Идентификационный знак", placeholder: "Знак, например GD56334" }] },
-      { name: "description", label: "4. Подробное описание ситуации и обстоятельств", type: "textarea", rows: 7, required: true },
-      { name: "event_date", label: "5. Дата события (если есть)", type: "date", default: "today" },
-      { name: "time_from", label: "5. Время: с", type: "time", placeholder: "12:21" },
-      { name: "time_to", label: "5. Время: по", type: "time", placeholder: "12:26" },
-      { name: "evidence", label: "6. Доказательства нарушения", type: "list", addLabel: "Добавить доказательство", required: true,
+      { name: "description", label: "4. Подробное описание ситуации и обстоятельств", type: "textarea", rows: 12, required: true, auto: autoDescription },
+      { name: "event_date", label: "5. Дата события (если есть)", type: "date", default: "today", when: noPreset },
+      { name: "time_from", label: "5. Время: с", type: "time", placeholder: "12:21", when: noPreset },
+      { name: "time_to", label: "5. Время: по", type: "time", placeholder: "12:26", when: noPreset },
+      { name: "evidence", label: "6. Доказательства нарушения", type: "list", addLabel: "Добавить доказательство", required: true, when: noPreset,
+        columns: [{ key: "title", label: "Заголовок", placeholder: "Заголовок, например: Видеозапись задержания" },
+          { key: "url", label: "Ссылка", type: "url", placeholder: "https://youtu.be/...", wide: true }] },
+      // доказательства шаблона «Неисполнение адвокатского запроса»
+      { name: "request_url", label: "6. Адвокатский запрос: ссылка на пост на форуме", type: "url", required: true, wide: true, when: ignored,
+        hint: "Подставится сама, если ссылка на пост сохранена на странице запроса" },
+      { name: "gov_url", label: "6. Уведомление в спец. связи: ссылка на скриншот", type: "url", placeholder: "https://imgur.com/...", required: true, wide: true, when: ignored,
+        hint: "Нужен скриншот вашего сообщения с уведомлением в канале gov-уведомления на сервере ЧП в Discord" },
+      { name: "mail_url", label: "6. Почтовое уведомление: ссылка на скриншот", type: "url", placeholder: "https://imgur.com/...", required: true, wide: true, when: (v) => ignored(v) && withOfficer(v),
+        hint: "Нужен скриншот письма, которое вы отправили сотруднику по игровой почте. Его можно сделать и после отправки: на почте встаньте на метку получения товара, в меню, которое откроется справа, есть раздел отправленных писем" },
+      { name: "inbox_url", label: "6. Входящие сообщения на личной почте: ссылка на фотоальбом imgur/imgbb", type: "url", placeholder: "https://imgur.com/a/...", required: true, wide: true, when: ignored,
+        hint: "Нужна ссылка на фотоальбом, где видны ваши личные переписки с обвиняемыми. Это доказывает, что они вам никак не ответили" },
+      { name: "evidence_extra", label: "6. Дополнительные доказательства (если есть)", type: "list", addLabel: "Добавить доказательство", when: ignored,
         columns: [{ key: "title", label: "Заголовок", placeholder: "Заголовок, например: Видеозапись задержания" },
           { key: "url", label: "Ссылка", type: "url", placeholder: "https://youtu.be/...", wide: true }] },
     ],
+    // мягкое предупреждение в форме, если срок ответа на запрос ещё идёт
+    notice: (v) => (ignored(v) && deadline(v) > new Date() ? `Срок ответа на запрос истекает только ${deadlineText(v)}. Подавать жалобу стоит после этого времени.` : ""),
     render(v, lawyer) {
-      const when = v.event_date
+      const when = ignored(v) ? `${deadlineText(v)} (истёк срок ответа на адвокатский запрос)` : v.event_date
         ? [HBA.dateShort(v.event_date), v.time_from && v.time_to ? `с ${v.time_from} по ${v.time_to}` : v.time_from ? `около ${v.time_from}` : ""].filter(Boolean).join(", ")
         : "—";
-      const evidence = (v.evidence || []).map((x) => (x.url ? link(x.url, x.title || x.url) : x.title)).filter(Boolean).join(", "); // одной строкой
+      const evidence = evidenceOf(v).map((x) => (x.url ? link(x.url, x.title || x.url) : x.title)).filter(Boolean).join(", "); // одной строкой
       const email = HBA.discordEmail(lawyer.discord);
       const ppl = accused(v).map((x) => list(x.name, x.org, x.badge));
-      const who = !ppl.length ? "—" : ppl.length === 1 ? ppl[0] : "\n" + ppl.map((x, i) => `${i + 1}) ${x}`).join(";\n") + ".";
+      const who = ppl.join("; ") || "—"; // в одну строку
       return [
         `1. Сведения об адвокате: имя, фамилия, номер паспорта: ${list(lawyer.full_name, lawyer.passport)}`,
         `2. Сведения о доверителе: имя, фамилия, номер паспорта: ${list(v.client_name, v.client_passport)}`,
         `3. Сведения о лице, в отношении которого подается обращение, при наличии: имя, фамилия, организация, идентификационный знак: ${who}`,
-        `4. Подробное описание ситуации и обстоятельств, послуживших основанием для обращения: ${String(v.description || "").trim()}`,
+        // описание отделено пустыми строками, чтобы выделялось в посте
+        `\n[B]4. Подробное описание ситуации и обстоятельств, послуживших основанием для обращения:[/B]\n\n${String(v.description || "").trim()}\n`,
         `5. Дата и примерное время события, если обращение связано с конкретным событием: ${when}`,
         `6. Доказательства нарушения: ${evidence}`,
         `7. Документ, подтверждающий полномочия адвоката на представление интересов доверителя: ${link(v.contract_url, `Договор №${v.contract}`)}`,

@@ -411,7 +411,7 @@
       <div id="msg"></div>
       <form id="df" autocomplete="off"><div class="grid">
       ${t.fields.map((f) => f.type === "list"
-        ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span><div class="fl-items" data-list="${f.name}"></div>
+        ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span>${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}<div class="fl-items" data-list="${f.name}"></div>
             <button type="button" class="btn ghost small fl-add">+ ${e(f.addLabel || "Добавить пункт")}</button></div>`
         : f.type === "checkbox"
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
@@ -430,7 +430,7 @@
         : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
           value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
         ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
-      </div><div class="row form-actions">
+      </div><div class="warn" id="notice" style="margin-top:14px" hidden></div><div class="row form-actions">
         <button class="btn" id="done" disabled>${icon("check")}Готово</button>
         ${draftMode ? `<button type="button" class="btn ghost" id="draft">Сохранить черновик</button>` : ""}
         ${doc ? `<a class="btn ghost" href="${doc.draft ? "#/" : `#/doc/${doc.id}`}">Отмена</a>` : ""}
@@ -543,6 +543,26 @@
         const list = form.querySelector(`[data-list="${f.name}"]`); if (list && show) list.renumber();
       });
     };
+    // поля с auto(values, lawyer) заполняются сами, пока их не правили вручную; auto возвращает null, когда заполнять нечем
+    const autos = t.fields.filter((f) => f.auto).map((f) => {
+      const box = form.querySelector(`[data-field="${f.name}"]`);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn ghost small auto-reset"; btn.textContent = "Вернуть автозаполнение"; btn.hidden = true;
+      box.appendChild(btn);
+      const a = { f, btn, on: null, had: false };
+      btn.onclick = () => { a.on = true; changed(); };
+      return a;
+    });
+    const syncAuto = () => autos.forEach((a) => {
+      const { f } = a, v = values(), cur = v[f.name], next = f.auto(v, lawyerNow());
+      if (a.on === null) a.on = !cur || cur === next; // открытие формы: сохранённый текст, изменённый вручную, не трогаем
+      else if (a.on && cur !== a.last) a.on = false; // правка вручную
+      if (next === null) { if (a.on && a.had) form[f.name].value = ""; if (!cur) a.on = true; }
+      else if (a.on) form[f.name].value = next;
+      a.had = next !== null;
+      a.last = form[f.name].value.trim();
+      a.btn.hidden = next === null || a.on;
+    });
     const hiddenField = (f) => form.querySelector(`[data-field="${f.name}"]`).hidden;
     const values = () => Object.fromEntries(t.fields.map((f) => {
       if (f.type === "checkbox") return [f.name, form[f.name].checked];
@@ -560,7 +580,7 @@
       t.fields.forEach((f) => {
         if (hiddenField(f)) return;
         if (f.type === "list") {
-          if (f.required && !v[f.name].length) return out.push(f.label);
+          if ((typeof f.required === "function" ? f.required(v) : f.required) && !v[f.name].length) return out.push(f.label);
           if (!f.columns) return;
           [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)].forEach((r, i) => {
             const o = readRow(f, r);
@@ -577,8 +597,10 @@
       return out;
     };
     const done = document.getElementById("done"), need = document.getElementById("need");
+    const notice = document.getElementById("notice");
     const refreshState = () => {
-      const m = missing();
+      const m = missing(), warn = t.notice ? t.notice(values()) : "";
+      notice.hidden = !warn; notice.textContent = warn || "";
       done.disabled = m.length > 0;
       need.textContent = m.length ? `Осталось заполнить: ${m.slice(0, 4).join(", ")}${m.length > 4 ? ` и ещё ${m.length - 4}` : ""}` : "";
     };
@@ -617,7 +639,7 @@
       try { const pngs = await HBA.pagesToPng(await HBA.renderPages(id, values(), lawyerNow(), tmp), id); openViewer(pngs, i); }
       finally { tmp.remove(); }
     };
-    const changed = () => { refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
+    const changed = () => { syncAuto(); refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
     form.addEventListener("change", toggle);
     form.addEventListener("input", changed);
     form.addEventListener("change", changed);
@@ -630,13 +652,20 @@
       const dl = document.getElementById(`dl-${f.name}`);
       dl.innerHTML = docs.map((d) => `<option value="${e(d.data[L.key] || "")}">${e(d.title)}</option>`).join("");
       const hint = document.createElement("small"); hint.className = "muted"; input.after(hint);
+      let found = null;
       const apply = (fill) => {
         const key = String(input.value).trim().toLowerCase();
         const d = key && docs.find((x) => String(x.data[L.key] || "").trim().toLowerCase() === key);
-        hint.textContent = !key ? (docs.length ? "Начните вводить номер или выберите из списка" : "") : d ? `Найден: ${d.title}` : "Такой договор не найден, заполните данные вручную";
+        hint.textContent = !key ? (docs.length ? "Начните вводить номер или выберите из списка" : "") : d ? `Найден: ${d.title}` : L.notFound || "Такой договор не найден, заполните данные вручную";
+        // номер изменили на неизвестный: убираем данные, подставленные из прошлого документа
+        if (!d && fill && found) Object.keys(L.fill).forEach((name) => { if (form[name] && form[name].tagName !== "SELECT") form[name].value = ""; });
+        found = d || null;
         if (d && fill) {
           if (input.value !== d.data[L.key]) input.value = d.data[L.key]; // как в договоре (регистр)
           Object.entries(L.fill).forEach(([name, get]) => { if (form[name]) form[name].value = get(d) ?? ""; });
+          // подставленный номер договора сам подтягивает данные из договора
+          t.fields.filter((x) => x.lookup && x !== f && x.name in L.fill).forEach((x) => form[x.name].dispatchEvent(new Event("input")));
+          Object.entries(L.fill).forEach(([name, get]) => { if (form[name] && get(d)) form[name].value = get(d); }); // если договор не найден, данные из запроса остаются
           form.dispatchEvent(new Event("change"));
         }
       };
@@ -671,6 +700,7 @@
     const draftBtn = document.getElementById("draft");
     if (draftBtn) draftBtn.onclick = () => save(true);
     toggle();
+    syncAuto();
     refreshState();
     renderLive();
   }

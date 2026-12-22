@@ -280,3 +280,5 @@ input, select, textarea { color-scheme: dark; }
 .pill.free { color: #d7f5e6; border-color: rgba(143, 211, 176, 0.45); background: rgba(143, 211, 176, 0.12); }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; color: var(--snow); }
 input[type=password] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(16, 24, 32, 0.55); color: var(--snow); font: inherit; font-size: 14px; outline: none; }
+.auto-reset { display: block; width: max-content; margin-top: 6px; }
+.auto-reset[hidden] { display: none; }
