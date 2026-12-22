@@ -22,8 +22,6 @@ HBA.registerTemplate({
       hint: "В договоре будет указан как email: username@sa.com" },
     { name: "client_passport_link", label: "Ссылка на паспорт доверителя", type: "url", placeholder: "https://imgur.com/...", required: true,
       hint: "Для кода форума: «Ксерокопия паспорта клиента»" },
-    { name: "signing_link", label: "Ссылка на отыгровку заключения договора", type: "url", placeholder: "https://imgur.com/...", required: true,
-      hint: "Для кода форума: «Подтверждение заключения договора»" },
   ],
   css: `
 .doc-legal_contract { font-family: "DocSerif", serif; font-size: 10.4pt; line-height: 1.42; color: #111; }
@@ -75,8 +73,7 @@ HBA.registerTemplate({
       `${n(4)}. Имя и фамилия клиента: ${v.client_name || ""}`,
       `${n(5)}. Ксерокопия паспорта клиента: ${link(v.client_passport_link, "копия паспорта")}`,
       `${n(6)}. Дата заключение договора: ${HBA.dateShort(v.date)}`,
-      `${n(7)}. Подтверждение заключения договора ((скрин с отыгровкой)): ${link(v.signing_link, "отыгровка")}`,
-      `${n(8)}. Копия положений договора ((скрин с положениями)): `,
+      `${n(7)}. Копия положений договора ((скрин с положениями)): `,
     ].join("\n") }];
   },
   render(v, lawyer, { e, images }) {
