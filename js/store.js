@@ -27,6 +27,17 @@ window.Store = (() => {
     { id: "lawyer", name: "Lawyer", name_ru: "Адвокат", level: 10 },
   ];
 
+  // загрузка скриншота на сервер (supabase/functions/screenshot); адрес можно заменить настройкой UPLOAD_URL
+  async function postShot(url, headers, blob, { album = "new", sig = "" } = {}) {
+    let r;
+    try { r = await fetch(`${url}?${new URLSearchParams({ album, sig })}`, { method: "POST", headers: { "Content-Type": blob.type || "application/octet-stream", ...headers }, body: blob }); }
+    catch { throw new Error("Нет связи с сервером загрузки. Попробуйте ещё раз или вставьте ссылку вручную"); }
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 404) throw new Error("Загрузка скриншотов ещё не настроена, вставьте ссылку вручную");
+    if (!r.ok || !data.link) throw new Error(data.error || "Не удалось загрузить скриншот");
+    return data;
+  }
+
   if (!demo) {
     const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { flowType: "pkce" } });
     const ok = ({ data, error }) => {
@@ -42,6 +53,10 @@ window.Store = (() => {
     const uid = async () => (await sb.auth.getSession()).data.session?.user.id;
     return {
       demo,
+      async uploadShot(blob, opts) {
+        const token = (await sb.auth.getSession()).data.session?.access_token;
+        return postShot(cfg.UPLOAD_URL || `${cfg.SUPABASE_URL}/functions/v1/screenshot`, { Authorization: `Bearer ${token}`, apikey: cfg.SUPABASE_ANON_KEY }, blob, opts);
+      },
       async user() { const { data } = await sb.auth.getSession(); return data.session?.user || null; },
       async discordNick() { return ""; },
       // вход по логину и паролю
@@ -199,6 +214,10 @@ window.Store = (() => {
     client_id: d.client_id ?? null, case_id: d.case_id ?? null, period_from: d.data?.period_from });
   return {
     demo,
+    async uploadShot(blob, opts) {
+      if (!cfg.UPLOAD_URL) throw new Error("В демо-режиме загрузка не работает, вставьте ссылку вручную");
+      return postShot(cfg.UPLOAD_URL, {}, blob, opts);
+    },
     async user() { const u = me(); return u && load().users[u] ? { id: u, username: u } : null; },
     async discordNick() { return me() || ""; },
     // демо: логин и пароль хранятся только в этом браузере (не для настоящих данных)

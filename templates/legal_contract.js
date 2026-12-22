@@ -20,7 +20,7 @@ HBA.registerTemplate({
     { name: "client_phone", label: "Телефон доверителя", type: "text", placeholder: "352-62-85", required: true },
     { name: "client_discord", label: "Discord доверителя", type: "text", placeholder: "buxanich", required: true,
       hint: "В договоре будет указан как email: username@sa.com" },
-    { name: "client_passport_link", label: "Ссылка на паспорт доверителя", type: "url", placeholder: "https://imgur.com/...", required: true,
+    { name: "client_passport_link", label: "Скриншот паспорта доверителя", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true,
       hint: "Для кода форума: «Ксерокопия паспорта клиента»" },
   ],
   css: `

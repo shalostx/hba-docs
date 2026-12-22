@@ -241,7 +241,7 @@ HBA.casePages = (ui) => {
         <form id="cf-form" autocomplete="off"><div class="grid">
           ${input("full_name", "ФИО", "Bin Schmidtev", "required")}${input("passport", "Номер паспорта", "528883")}
           ${input("phone", "Телефон", "352-62-85")}${input("discord", "Discord", "buxanich")}
-          ${input("passport_link", "Ссылка на паспорт", "https://imgur.com/...", 'type="url"')}
+          ${input("passport_link", "Скриншот паспорта", "https://imgur.com/...", 'type="url" data-shot')}
           <label class="wide">Заметка<textarea name="note" rows="3" ${readonly ? "readonly" : ""}>${e(c.note || "")}</textarea></label></div>
           <div class="row" ${readonly ? "hidden" : ""}><button class="btn" id="save" ${isNew ? "" : "disabled"}>${isNew ? "Добавить клиента" : "Сохранить"}</button>${isNew ? `<a class="btn ghost" href="#/clients">Отмена</a>` : ""}</div></form></div>
       ${isNew ? "" : `<div class="card"><div class="card-head"><h2>Дела</h2>${readonly ? "" : `<a class="btn small" href="#/case/new/${c.id}">${icon("plus")}Новое дело</a>`}</div>

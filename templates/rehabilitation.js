@@ -21,7 +21,7 @@
 
   const links = (rows) => (rows || []).filter((x) => x.url || x.title).map((x) => (x.url ? link(x.url, x.title || "ссылка") : x.title)).join(", ");
   const linkColumns = (example) => [{ key: "title", label: "Название", placeholder: `Название, например: ${example}` },
-    { key: "url", label: "Ссылка", type: "url", placeholder: "https://imgur.com/...", wide: true }];
+    { key: "url", label: "Ссылка", type: "url", shot: true, placeholder: "https://imgur.com/...", wide: true }];
 
   const conviction = (v) => (c) => [
     line("Статьи Уголовного кодекса", c.articles),
@@ -72,10 +72,10 @@
       { name: "early", label: "Испытательный срок ещё не истёк", type: "checkbox" },
       { name: "early_reason", label: "Причины обращения до истечения испытательного срока", type: "textarea", rows: 5, required: true, when: (v) => v.early,
         placeholder: "Почему заявитель обращается раньше срока и как намерен социализироваться" },
-      { name: "passport_url", label: "Приложение: копия паспорта заявителя", type: "url", placeholder: "https://imgur.com/...", required: true, wide: true },
+      { name: "passport_url", label: "Приложение: копия паспорта заявителя", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true, wide: true },
       { name: "docs_conviction", label: "Приложение: документы о судимостях и наказании (если есть)", type: "list", addLabel: "Добавить документ", columns: linkColumns("Приговор суда") },
       { name: "docs_served", label: "Приложение: подтверждение окончания наказания (если есть)", type: "list", addLabel: "Добавить документ", columns: linkColumns("Справка об освобождении") },
-      { name: "fee_url", label: "Приложение: документ об уплате пошлины (если уже уплачена)", type: "url", placeholder: "https://imgur.com/...", wide: true },
+      { name: "fee_url", label: "Приложение: документ об уплате пошлины (если уже уплачена)", type: "url", shot: true, placeholder: "https://imgur.com/...", wide: true },
       { name: "docs_other", label: "Приложение: иные материалы (если есть)", type: "list", addLabel: "Добавить материал", columns: linkColumns("Характеристика") },
     ],
     notice(v) {

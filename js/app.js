@@ -123,6 +123,7 @@
       </div></div>`;
     flash = "";
     document.querySelector(".nav").scrollTop = navTop;
+    Shots.bind($root); // поля для скриншотов (js/shots.js)
     bindBell();
     if (shownHash !== location.hash) { shownHash = location.hash; window.scrollTo(0, 0); }
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
@@ -235,7 +236,7 @@
       : canUse("prosecutor_complaint") ? `<a class="btn" data-over href="#/new/prosecutor_complaint/request/${doc.id}" hidden>${icon("file")}Создать жалобу</a>` : "";
     return `<div class="card due-card" data-duebox><div class="card-head"><h2>${icon("clock")}<span data-wait>До конца срока ответа:</span><span data-over hidden>Срок ответа истёк, просрочка:</span></h2><span class="muted">${e(until)}</span></div>
       <div class="row due-row"><span class="due-clock" data-due="${+due}" data-clock></span>${mine ? complaint : ""}</div>
-      ${mine ? `<form id="af" class="row" autocomplete="off"><input name="url" type="url" pattern="https?://.+" title="Ссылка начинается с https://" placeholder="Ссылка на ответ (скриншот, пост, альбом)" style="flex:1" required>
+      ${mine ? `<form id="af" class="row" autocomplete="off"><input name="url" data-shot type="url" pattern="https?://.+" title="Ссылка начинается с https://" placeholder="Ссылка на ответ (скриншот, пост, альбом)" style="flex:1" required>
         <button class="btn ghost">${icon("check")}Ответ получен</button></form><div id="dmsg"></div>` : ""}</div>`;
   }
   function bindDue(doc) {
@@ -442,7 +443,7 @@
         <label>Телефон<input name="phone" value="${e(p.phone)}" placeholder="823-43-02" required></label>
         <label>Discord<input name="discord" value="${e(nick)}" placeholder="Ваш ник в Discord, например _hizel_" required>
           <small>В документах: <b id="mail">${e(HBA.discordEmail(nick || "username"))}</b></small></label>
-        <label>Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(p.passport_link || "")}" placeholder="https://imgur.com/a/..." ${st === "approved" ? "" : 'required pattern="https?://.+" title="Ссылка начинается с https://"'}>
+        <label>Скриншот паспорта<input name="passport_link" data-shot type="url" value="${e(p.passport_link || "")}" placeholder="https://imgur.com/a/..." ${st === "approved" ? "" : 'required pattern="https?://.+" title="Ссылка начинается с https://"'}>
           <small class="muted">Используется в текстах для форума («копия паспорта»).</small></label>
         ${st !== "approved" ? "" : `<label>Группа (должность)<input value="${e(groupOf(p.group_id).name)}${groupOf(p.group_id).name_ru ? ` (${e(groupOf(p.group_id).name_ru)})` : ""}" readonly>
           <small class="muted">Назначает администратор (адвокатов, старших адвокатов и заместителей — также Глава). Название группы — ваша должность в документах.</small></label>`}
@@ -577,7 +578,7 @@
     const colHtml = (c) => c.type === "select"
       ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
       : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
-      : `<input type="text" data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`;
+      : `<input type="text" ${c.shot ? "data-shot" : ""} data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`;
     const dateInput = (attrs, picker, value = "") => `<span class="date-field">
           <input ${attrs} type="text" inputmode="numeric" maxlength="10" placeholder="дд/мм/гггг"
             pattern="\\d{2}/\\d{2}/\\d{4}" title="Формат: день/месяц/год, например 13/10/2026" value="${e(value)}">
@@ -596,7 +597,7 @@
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
         : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : ""} ${f.newRow ? "row-start" : ""}">${e(f.label)}
         ${f.type === "textarea" ? `<textarea name="${f.name}" rows="${f.rows || 6}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${e(def(f))}</textarea>`
-        : f.type === "url" ? `<input name="${f.name}" type="url" value="${e(def(f))}" placeholder="${e(f.placeholder || "https://")}" ${f.required ? "required" : ""}>`
+        : f.type === "url" ? `<input name="${f.name}" type="url" ${f.shot ? "data-shot" : ""} value="${e(def(f))}" placeholder="${e(f.placeholder || "https://")}" ${f.required ? "required" : ""}>`
         : f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>
             `<option value="${e(o.value)}" ${String(def(f)) === o.value ? "selected" : ""}>${e(o.label)}</option>`).join("")}</select>`
         : f.type === "time" ? `<input name="${f.name}" type="text" inputmode="numeric" maxlength="5" placeholder="чч:мм"
@@ -696,6 +697,7 @@
         } else r.querySelector("input").value = val;
         r.querySelectorAll("input").forEach((el) => el.setAttribute("autocomplete", "off"));
         box.appendChild(r);
+        Shots.bind(r);
         return r;
       };
       const renumber = () => box.querySelectorAll(".fl-row").forEach((r, i, all) => {
@@ -761,6 +763,7 @@
       const out = [];
       if ((!doc || doc.draft) && !complete(profile)) out.push("личный кабинет");
       const v = values();
+      if (Shots.busy(form)) out.push("дождитесь загрузки скриншотов");
       t.fields.forEach((f) => {
         if (hiddenField(f)) return;
         if (f.type === "list") {
@@ -864,6 +867,7 @@
       const btns = form.querySelectorAll(".form-actions .btn");
       btns.forEach((b) => (b.disabled = true));
       try {
+        await Shots.ready(form); // черновик сохраняется вместе со скриншотами, которые ещё загружаются
         const v = values();
         // снимок данных адвоката на момент создания; при правке готового документа остаётся прежним (кроме должности)
         v._lawyer = lawyerNow();
@@ -900,6 +904,7 @@
     w.style.zoom = Math.min(1.5, w.parentElement.clientWidth / +w.dataset.w);
   });
   window.addEventListener("resize", fitLive);
+  Shots.setViewer((srcs, i) => openViewer(srcs, i));
 
   // жалоба «Неисполнение адвокатского запроса» по выбранному запросу
   async function viewComplaintFor(reqId) {
@@ -1001,12 +1006,18 @@
     const img = v.querySelector("img"), sc = v.querySelector(".viewer-scroll");
     const draw = () => {
       img.src = pngs[i];
-      img.style.height = `${Math.round((sc.clientHeight - 32) * z)}px`;
+      size();
       v.querySelector(".vp").textContent = `${i + 1} / ${pngs.length}`;
       v.querySelector(".vz").textContent = `${Math.round(z * 100)}%`;
       v.querySelector('[data-a="prev"]').disabled = i === 0;
       v.querySelector('[data-a="next"]').disabled = i === pngs.length - 1;
     };
+    // по размеру экрана: страница по высоте, широкий скриншот по ширине
+    const size = () => {
+      const wide = img.naturalWidth ? (sc.clientWidth - 32) * img.naturalHeight / img.naturalWidth : Infinity;
+      img.style.height = `${Math.round(Math.min(sc.clientHeight - 32, wide) * z)}px`;
+    };
+    img.onload = size;
     const zoom = (k) => { z = Math.min(5, Math.max(0.25, Math.round(z * k * 100) / 100)); draw(); };
     const close = () => { v.remove(); document.removeEventListener("keydown", key); };
     const act = { prev: () => { if (i > 0) { i--; draw(); } }, next: () => { if (i < pngs.length - 1) { i++; draw(); } },
@@ -1146,7 +1157,7 @@
         <label>Номер паспорта<input name="passport" value="${e(u.passport)}"></label>
         <label>Телефон<input name="phone" value="${e(u.phone)}"></label>
         <label>Discord<input name="discord" value="${e(u.discord || u.username)}"></label>
-        <label class="wide">Ссылка на скриншот паспорта<input name="passport_link" type="url" value="${e(u.passport_link || "")}" placeholder="https://"></label>
+        <label class="wide">Скриншот паспорта<input name="passport_link" data-shot type="url" value="${e(u.passport_link || "")}" placeholder="https://"></label>
       </div>
       <h2 style="margin-top:8px">Подпись</h2>
       <div class="sig-current">${u.signature ? `<img src="${e(u.signature)}" alt="подпись">` : `<span class="muted">Своей подписи нет: в документах ФИО рукописным шрифтом.</span>`}</div>

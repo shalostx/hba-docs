@@ -631,3 +631,39 @@ drop trigger if exists audit_clients on public.clients;
 create trigger audit_clients after insert or update or delete on public.clients for each row execute function public.audit_cases();
 drop trigger if exists audit_cases on public.cases;
 create trigger audit_cases after insert or update or delete on public.cases for each row execute function public.audit_cases();
+
+-- ============ Загрузка скриншотов ============
+-- Счётчик загрузок на imgpile: бесплатный ключ даёт 500 в день на весь сайт. Сами картинки в базе не хранятся.
+create table if not exists public.screenshot_uploads (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  at timestamptz not null default now()
+);
+create index if not exists screenshot_uploads_at on public.screenshot_uploads (at);
+alter table public.screenshot_uploads enable row level security;
+revoke all on public.screenshot_uploads from anon, authenticated;
+
+-- Вызывает функция screenshot перед каждой загрузкой. До одобрения заявки тоже можно: нужен скриншот паспорта.
+-- За сутки: адвокат 100, новый пользователь 10, все новые вместе 150, весь сайт 490.
+create or replace function public.take_upload_slot() returns uuid
+language plpgsql volatile security definer set search_path = '' as $$
+declare me uuid := auth.uid(); ok boolean := public.is_approved(); mine int; fresh int; total int;
+begin
+  if me is null or public.is_banned() or not exists (select 1 from public.profiles where id = me) then
+    raise exception 'Недостаточно прав';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('screenshot_uploads'));
+  delete from public.screenshot_uploads where at < now() - interval '1 day';
+  select count(*) filter (where u.user_id = me), count(*) filter (where p.status is distinct from 'approved'), count(*)
+    into mine, fresh, total from public.screenshot_uploads u left join public.profiles p on p.id = u.user_id;
+  if mine >= (case when ok then 100 else 10 end) then
+    raise exception 'Вы загрузили слишком много скриншотов за сутки. Попробуйте позже или вставьте ссылку вручную';
+  end if;
+  if total >= 490 or (not ok and fresh >= 150) then
+    raise exception 'Дневной лимит загрузок на сайте исчерпан. Попробуйте позже или вставьте ссылку вручную';
+  end if;
+  insert into public.screenshot_uploads (user_id) values (me);
+  return me;
+end $$;
+revoke execute on function public.take_upload_slot() from public, anon;
+grant execute on function public.take_upload_slot() to authenticated;
