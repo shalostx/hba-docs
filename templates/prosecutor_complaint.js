@@ -65,6 +65,7 @@
   const evidenceOf = (v) => (ignored(v) ? [
     { title: `Адвокатский запрос ${reqNo(v)}`, url: v.request_url },
     { title: "Уведомление в спец. связи", url: v.gov_url },
+    v.gov_post_url && { title: "Уведомление в спец. связи (ссылка на пост)", url: v.gov_post_url }, // в старых жалобах поля нет
     withOfficer(v) && { title: "Почтовое уведомление", url: v.mail_url },
     { title: "Входящие сообщения на личной почте", url: v.inbox_url },
     ...(v.evidence_extra || []),
@@ -118,6 +119,8 @@
         hint: "Подставится сама, если ссылка на пост сохранена на странице запроса" },
       { name: "gov_url", label: "6. Уведомление в спец. связи: скриншот", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true, wide: true, when: ignored,
         hint: "Нужен скриншот вашего сообщения с уведомлением в канале gov-уведомления на сервере ЧП в Discord" },
+      { name: "gov_post_url", label: "6. Уведомление в спец. связи: ссылка на сообщение в Discord", type: "url", placeholder: "https://discord.com/channels/...", required: true, wide: true, when: ignored,
+        hint: "Ссылка на это же сообщение в канале gov-уведомления: нажмите на него правой кнопкой мыши и выберите «Копировать ссылку на сообщение»" },
       { name: "mail_url", label: "6. Почтовое уведомление: скриншот", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true, wide: true, when: (v) => ignored(v) && withOfficer(v),
         hint: "Нужен скриншот письма, которое вы отправили сотруднику по игровой почте. Его можно сделать и после отправки: на почте встаньте на метку получения товара, в меню, которое откроется справа, есть раздел отправленных писем" },
       { name: "inbox_url", label: "6. Входящие сообщения на личной почте: скриншоты переписок", type: "url", shot: true, placeholder: "https://imgur.com/a/...", required: true, wide: true, when: ignored,
