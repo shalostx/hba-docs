@@ -229,7 +229,7 @@ window.Pickers = (() => {
 
   // ---------- всё, что появляется на странице ----------
   const dress = (root) => {
-    if (root.nodeType !== 1) return;
+    if (root.nodeType !== 1 || root.closest(".snap")) return; // снимок уходящей страницы не трогаем
     (root.matches("select") ? [root] : root.querySelectorAll("select")).forEach(dressSelect);
     root.querySelectorAll("input[list]").forEach(dressInput);
   };

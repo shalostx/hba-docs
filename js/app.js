@@ -98,6 +98,16 @@
   }
   const themeLabel = () => `${icon(isLight() ? "moon" : "sun")}${isLight() ? "Тёмная тема" : "Светлая тема"}`;
   document.addEventListener("click", (ev) => { if (ev.target.closest("[data-theme-btn]")) setTheme(isLight() ? "dark" : "light"); });
+  // анимации включены у всех, выключаются здесь же, в меню аккаунта (выбор помнит браузер)
+  const motionOn = () => document.documentElement.dataset.motion !== "off";
+  const motionLabel = () => `${icon("spark")}Анимации: ${motionOn() ? "вкл" : "выкл"}`;
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-motion-btn]");
+    if (!b) return;
+    if (motionOn()) document.documentElement.dataset.motion = "off"; else delete document.documentElement.dataset.motion;
+    localStorage.setItem("hba-motion", motionOn() ? "on" : "off");
+    b.innerHTML = motionLabel();
+  });
   // выпадающие меню закрываются после выбора, по клику мимо и по Esc
   const closeMenus = (keep) => document.querySelectorAll("details.menu[open]").forEach((d) => { if (d !== keep) d.open = false; });
   document.addEventListener("click", (ev) => { const m = ev.target.closest("details.menu"); closeMenus(m && !ev.target.closest(".menu-list :is(a, button)") ? m : null); });
@@ -120,6 +130,7 @@
     const inManage = ["applications", "staff", "users", "bans", "log", "groups", "access"].includes(active);
     const head = `<div class="ui-head"><h1>${e(title)}</h1>${tools ? `<div class="row">${tools}</div>` : ""}</div>`;
     const view = `<div id="view">${flash ? `<div class="${flash.warn ? "warn" : "ok"}">${e(flash.warn || flash)}</div>` : ""}${body}</div>`;
+    const reveal = swap();
     $root.innerHTML = `<div class="app">
       <header class="ui-top">
         <a class="logo" href="#/">HBA Docs</a>
@@ -135,14 +146,15 @@
           <div class="menu-list"><div class="me"><div class="who"><b>${e(profile.full_name || nick)}</b><span class="muted">@${e(nick)}</span>${ok ? groupPill(profile.group_id) : statusPill(statusOf(profile))}</div></div>
             <a href="#/profile">${icon("user")}Личный кабинет</a>
             <button type="button" data-theme-btn>${themeLabel()}</button>
+            <button type="button" data-motion-btn>${motionLabel()}</button>
             <button type="button" id="logout">${icon("logout")}Выйти</button></div></details>
       </header>
-      <main class="main ${shownHash !== location.hash ? "enter" : ""}">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
+      <main class="main">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
     flash = "";
-    clearTimeout(waitTimer);
     Shots.bind($root); // поля для скриншотов (js/shots.js)
     bindBell();
     if (shownHash !== location.hash) { shownHash = location.hash; window.scrollTo(0, 0); }
+    reveal();
     // поиск из шапки: на главной фильтрует список сразу, с других страниц открывает её по Enter
     const nav1 = $root.querySelector(".nav"), cur = nav1.querySelector(".active"); // на телефоне меню прокручивается вбок
     if (cur) nav1.scrollLeft = cur.offsetLeft - nav1.offsetLeft - 60;
@@ -286,30 +298,80 @@
     if (document.getElementById("bell")) loadBell();
   }
   // ---------- смена страниц ----------
-  // прежняя страница гаснет, пока идут запросы к базе; если новая ещё не готова, на её месте серые заготовки
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let leaving = Promise.resolve(), waitTimer = null;
+  // Экран никогда не бывает пустым: прежняя страница остаётся, пока новая не готова, и растворяется в ней.
+  // Если загрузка дольше SKEL_AFTER, прежняя растворяется в серой заготовке, а заготовка — в готовой странице.
+  const SKEL_AFTER = 120, SKEL_IN = 280, SKEL_HOLD = 480, FADE = 380; // мс
+  const EASE = "cubic-bezier(0.4, 0, 0.4, 1)";
+  let waitTimer = null, skelAt = 0; // skelAt — когда появилась заготовка (0 — её нет)
   const bars = (n, cls = "") => `<div class="sk-list ${cls}">${"<i></i>".repeat(n)}</div>`;
+  const navLink = () => $root.querySelector(`.nav a[href="${CSS.escape(location.hash || "#/")}"]`);
   function skeleton() {
     const [page = "new", arg] = (location.hash || "#/").slice(1).split("/").filter(Boolean);
-    const split = ["docs", "doc", "case"].includes(page) || (page === "new" && arg);
-    const body = page === "new" && !arg ? bars(6, "tiles") : bars(page === "new" ? 7 : 5);
-    return `<div class="sk" role="status" aria-label="Загружаю страницу">${split ? `<div class="ui-split"><div><b></b>${body}</div><div class="ui-right"><div class="paper"><div class="sk-paper">${"<i></i>".repeat(9)}</div></div></div></div>` : `<b></b>${body}`}</div>`;
+    const split = ["docs", "doc", "case"].includes(page) || (page === "new" && arg), tiles = page === "new" && !arg;
+    // заголовок раздела известен заранее, поэтому он сразу настоящий и не мигает
+    const name = tiles ? "Создать документ" : page === "docs" ? "" : [...(navLink()?.childNodes || [])].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
+    const head = `<div class="ui-head">${name ? `<h1>${e(name)}</h1>` : "<b></b>"}</div>`;
+    const body = tiles ? bars(6, "tiles") : split ? bars(page === "new" ? 7 : 5) : `<div class="card"><b></b>${bars(5, "rows")}</div>`;
+    return `<div class="sk" role="status" aria-label="Загружаю страницу">${split ? `<div class="ui-split"><div>${head}${body}</div><div class="ui-right"><div class="paper"><div class="sk-paper">${"<i></i>".repeat(9)}</div></div></div></div>` : head + body}</div>`;
   }
+  // снимок показанной страницы поверх новой: без id, имён и обработчиков, чтобы код новой страницы его не видел
+  function ghost(main) {
+    const r = main.getBoundingClientRect(), g = document.createElement("div"), copy = main.cloneNode(true);
+    const scrolled = ".docs-list, .paper-text, .table-scroll", from = [...main.querySelectorAll(scrolled)].map((x) => [x.scrollTop, x.scrollLeft]);
+    const right = main.querySelector(".ui-right")?.getBoundingClientRect().top;
+    const tone = [...main.querySelectorAll(".sk :is(b, i)")].map((x) => getComputedStyle(x).opacity);
+    copy.querySelectorAll(".sk :is(b, i)").forEach((x, i) => (x.style.opacity = tone[i]));
+    [copy, ...copy.querySelectorAll("*")].forEach((x) => {
+      if (x.id) { x.classList.add(`g-${x.id}`); x.removeAttribute("id"); }
+      for (const a of [...x.attributes]) if (/^(name|for|form|role|aria-.*|data-.*|title)$/.test(a.name)) x.removeAttribute(a.name);
+    });
+    copy.className = "main"; g.className = "app snap"; g.inert = true; g.setAttribute("aria-hidden", "true");
+    Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px` });
+    // страница была прокручена: шапка вернётся наверх, снимок под неё не залезает
+    const top = document.querySelector(".ui-top")?.offsetHeight + 22 || 0;
+    if (window.scrollY > 0 && r.top < top) g.style.clipPath = `inset(${top - r.top}px -40px -40px)`;
+    g.appendChild(copy); $root.parentElement.appendChild(g);
+    copy.querySelectorAll(scrolled).forEach((x, i) => { [x.scrollTop, x.scrollLeft] = from[i]; });
+    const gr = copy.querySelector(".ui-right"); // документ справа «прилипает» при прокрутке: в снимке он на том же месте
+    if (gr) gr.style.transform = `translateY(${right - gr.getBoundingClientRect().top}px)`;
+    return g;
+  }
+  const fade = (el, frames, opt) => { const a = el.animate(frames, { easing: "linear", fill: "both", ...opt }); a.onfinish = a.oncancel = () => el.classList.contains("snap") ? el.remove() : a.cancel(); return a; };
+  const shownOpacity = (main) => +getComputedStyle(main).opacity * (main.querySelector(".sk") ? +getComputedStyle(main.querySelector(".sk")).opacity : 1);
   function leave() {
     const main = $root.querySelector(".app > .main");
     clearTimeout(waitTimer);
     if (!main) return;
     main.classList.add("leaving");
-    // вкладка подсвечивается сразу, не дожидаясь загрузки
-    const link = $root.querySelector(`.nav a[href="${CSS.escape(location.hash || "#/")}"]`);
+    const link = navLink(); // вкладка подсвечивается сразу, не дожидаясь загрузки
     if (link) {
       $root.querySelectorAll(".nav .active").forEach((a) => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
       link.classList.add("active"); link.setAttribute("aria-current", "page");
       link.closest(".menu")?.querySelector("summary").classList.add("active");
     }
-    leaving = new Promise((r) => setTimeout(r, calm.matches ? 0 : 170));
-    waitTimer = setTimeout(() => { if (main.isConnected) { main.innerHTML = skeleton(); main.classList.remove("leaving", "enter"); window.scrollTo(0, 0); } }, 320);
+    waitTimer = setTimeout(() => {
+      if (!main.isConnected) return;
+      if (motionOn()) { const o = shownOpacity(main), g = ghost(main); fade(g, [{ opacity: o, easing: EASE }, { opacity: 0 }], { duration: SKEL_IN }); }
+      main.getAnimations().forEach((a) => a.cancel());
+      main.innerHTML = skeleton(); skelAt = performance.now();
+      window.scrollTo(0, 0);
+      if (motionOn()) fade(main.firstElementChild, [{ opacity: 0, easing: EASE }, { opacity: 1 }], { duration: SKEL_IN });
+    }, SKEL_AFTER);
+  }
+  // вызывается из shell(): before() — перед заменой страницы, результат — после неё
+  function swap() {
+    clearTimeout(waitTimer);
+    const old = $root.querySelector(".app > .main"), moved = shownHash !== location.hash, at = skelAt;
+    skelAt = 0;
+    if (!moved || !motionOn()) return () => {};
+    const o = old ? shownOpacity(old) : 0, g = old && ghost(old);
+    // заготовка, едва появившись, не пропадает: сначала дозреет, потом растворится. Страница под ней уже работает
+    const hold = at ? Math.max(0, at + SKEL_HOLD - performance.now()) : 0, total = hold + FADE;
+    return () => {
+      if (g) fade(g, hold ? [{ opacity: o, easing: EASE }, { opacity: 1, offset: Math.min(hold, SKEL_IN * (1 - o)) / total }, { opacity: 1, offset: hold / total, easing: EASE }, { opacity: 0 }]
+        : [{ opacity: o, easing: EASE }, { opacity: 0 }], { duration: total });
+      fade($root.querySelector(".app > .main"), [{ opacity: 0, easing: EASE }, { opacity: 1 }], { duration: FADE, delay: hold });
+    };
   }
   async function openPage() {
     const parts = (location.hash || "#/").slice(1).split("/").filter(Boolean);
@@ -317,11 +379,11 @@
     // #/register открывает сразу регистрацию (старые ссылки-приглашения #/invite/... ведут туда же)
     if (!user) return viewLogin(["register", "invite"].includes(parts[0]));
     try {
-      if (!$root.firstElementChild) $root.innerHTML = `<div class="app"><header class="ui-top"><span class="logo">HBA Docs</span></header><main class="main">${skeleton()}</main></div>`;
+      if (!$root.firstElementChild) $root.innerHTML = `<div class="app"><header class="ui-top"><span class="logo">HBA Docs</span></header><main class="main">${skeleton()}</main></div>`, skelAt = performance.now();
       if (!profile) { profile = await Store.getProfile(); banned = await Store.isBanned().catch(() => false); }
       if (banned) return viewBanned();
       if (!isApproved()) return await viewProfile();
-      [groups, access, appCount] = await Promise.all([Store.listGroups(), Store.getTemplateAccess(), Store.countApplications().catch(() => 0), leaving]);
+      [groups, access, appCount] = await Promise.all([Store.listGroups(), Store.getTemplateAccess(), Store.countApplications().catch(() => 0)]);
       const [page, arg] = parts;
       if (page === "profile") return await viewProfile();
       if (page === "new" && arg === "prosecutor_complaint" && parts[2] === "request") return await viewComplaintFor(parts[3]);

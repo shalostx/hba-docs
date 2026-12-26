@@ -75,7 +75,7 @@ small:not(.doc-page *) { font-size: 13px; }
 .app > .main { min-width: 0; }
 .ui-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; min-height: 42px; margin-bottom: 20px; }
 .ui-head h1, .auth h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; min-width: 0; }
-#view { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+#view, .g-view { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 /* слева содержимое, справа документ */
 .ui-split { display: grid; grid-template-columns: minmax(0, 1fr) var(--paper-w); gap: 44px; align-items: start; }
 .ui-left { min-width: 0; }
@@ -131,15 +131,21 @@ small:not(.doc-page *) { font-size: 13px; }
 ::highlight(field) { background: #bfe5ff; color: #08202f; }
 
 /* ---------- смена страниц ---------- */
-.main.enter { animation: page-in 0.42s cubic-bezier(0.3, 0, 0.2, 1) backwards; }
-.main.leaving { opacity: 0; pointer-events: none; transition: opacity 0.17s ease-in-out; }
-@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
-.appear { animation: appear 0.35s ease-in-out backwards; }
+.main.leaving { pointer-events: none; }
+/* снимок уходящей страницы: лежит поверх новой и растворяется (ghost() в js/app.js) */
+.app.snap { position: fixed; z-index: 5; max-width: none; margin: 0; padding: 0; pointer-events: none; }
+/* яркости складываются, поэтому одинаковое на обеих страницах (заголовок, лист, карточки) не тускнеет посреди перехода */
+#stage { isolation: isolate; }
+#stage > .snap { mix-blend-mode: plus-lighter; }
+.snap, .snap * { animation: none !important; transition: none !important; }
+.sheet-out { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #fff; pointer-events: none; }
 @keyframes appear { from { opacity: 0; } }
 /* заготовки: появляются мягко и медленно «дышат» */
-.sk { animation: appear 0.3s ease-in-out backwards; }
 .sk :is(b, i) { display: block; border-radius: 18px; background: var(--fill-2); animation: sk-breathe 1.8s ease-in-out infinite alternate; }
-.sk b { width: min(340px, 70%); height: 38px; margin-bottom: 24px; border-radius: 14px; }
+.sk b { width: min(340px, 70%); height: 38px; border-radius: 14px; }
+.sk .card b { width: 190px; height: 24px; margin: 9px 0 26px; border-radius: 10px; }
+.sk-list.rows { gap: 22px; }
+.sk-list.rows i { height: 22px; border-radius: 9px; }
 .sk-list { display: grid; gap: 12px; }
 .sk-list i { height: 62px; }
 .sk-list.tiles { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
@@ -345,16 +351,14 @@ table.log td { font-size: 14px; }
 .gv-arm { transform-origin: 98px 63px; transform: rotate(20deg); }
 .gv-ring { opacity: 0; transform-origin: 42px 88px; }
 .bd-swing { transform-origin: 52px -90px; }
-@media (prefers-reduced-motion: no-preference) {
-  .tpl:is(:hover, :focus-visible) .sg-ink { stroke-dashoffset: 0; transition-duration: 1.5s; }
-  .tpl:is(:hover, :focus-visible) .sg-pen { offset-distance: 100%; transition-duration: 1.5s; }
-  .tpl:is(:hover, :focus-visible) .ml-flap { transform: scaleY(0); transition: transform 0.25s cubic-bezier(0.6, 0, 0.8, 0.4); }
-  .tpl:is(:hover, :focus-visible) .ml-back { transform: scaleY(-1); transition: transform 0.28s 0.25s cubic-bezier(0.2, 0.6, 0.4, 1); }
-  .tpl:is(:hover, :focus-visible) .ml-letter { transform: translateY(-33px); transition: transform 0.85s 0.4s cubic-bezier(0.45, 0, 0.2, 1); }
-  .gavel.play .gv-arm { animation: gv-hit 1.8s both; }
-  .gavel.play .gv-ring { animation: gv-ring 1.8s ease-out both; }
-  .badge.play .bd-swing { animation: bd-swing 2.2s ease-in-out both; }
-}
+:root:not([data-motion="off"]) .tpl:is(:hover, :focus-visible) .sg-ink { stroke-dashoffset: 0; transition-duration: 1.5s; }
+:root:not([data-motion="off"]) .tpl:is(:hover, :focus-visible) .sg-pen { offset-distance: 100%; transition-duration: 1.5s; }
+:root:not([data-motion="off"]) .tpl:is(:hover, :focus-visible) .ml-flap { transform: scaleY(0); transition: transform 0.25s cubic-bezier(0.6, 0, 0.8, 0.4); }
+:root:not([data-motion="off"]) .tpl:is(:hover, :focus-visible) .ml-back { transform: scaleY(-1); transition: transform 0.28s 0.25s cubic-bezier(0.2, 0.6, 0.4, 1); }
+:root:not([data-motion="off"]) .tpl:is(:hover, :focus-visible) .ml-letter { transform: translateY(-33px); transition: transform 0.85s 0.4s cubic-bezier(0.45, 0, 0.2, 1); }
+:root:not([data-motion="off"]) .gavel.play .gv-arm { animation: gv-hit 1.8s both; }
+:root:not([data-motion="off"]) .gavel.play .gv-ring { animation: gv-ring 1.8s ease-out both; }
+:root:not([data-motion="off"]) .badge.play .bd-swing { animation: bd-swing 2.2s ease-in-out both; }
 @keyframes gv-hit {
   0% { transform: rotate(20deg); animation-timing-function: ease-in-out; } 22% { transform: rotate(34deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
   36% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); } 52% { transform: rotate(22deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
@@ -560,13 +564,12 @@ label .shot-add { right: -8px; }
   .card > table { min-width: 620px; }
   .docs-list > a > :last-child { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation-duration: 0.01ms !important; animation-delay: 0s !important; }
-  .stamp { animation: none; }
-  /* без движения: лист стоит на месте, карточка мягко светлеет */
-  .tpl { transition: background-color 0.6s ease-in-out !important; }
-  .tpl:is(:hover, :focus-visible) i { transform: rotate(6deg); }
-  .tpl:is(:hover, :focus-visible) .ty-paper { transform: translateY(27px); }
-  .tpl:is(:hover, :focus-visible) .ty-line { opacity: 0; }
-  .tpl:is(:hover, :focus-visible) .ty-key { animation: none; }
-}
+/* ---------- анимации выключены на сайте (меню аккаунта, data-motion на <html>) ----------
+   По умолчанию движение есть у всех: системная настройка «Эффекты анимации» его намеренно не отключает */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { transition: none !important; animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+:root[data-motion="off"] .stamp { animation: none; }
+:root[data-motion="off"] .tpl { transition: background-color 0.6s ease-in-out !important; } /* картинка стоит на месте, карточка мягко светлеет */
+:root[data-motion="off"] .tpl:is(:hover, :focus-visible) i { transform: rotate(6deg); }
+:root[data-motion="off"] .tpl:is(:hover, :focus-visible) .ty-paper { transform: translateY(27px); }
+:root[data-motion="off"] .tpl:is(:hover, :focus-visible) .ty-line { opacity: 0; }
+:root[data-motion="off"] .tpl:is(:hover, :focus-visible) .ty-key { animation: none; }

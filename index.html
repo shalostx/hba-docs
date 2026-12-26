@@ -26,11 +26,13 @@
 <script>
   // тема ставится до первой отрисовки, чтобы страница не мигала
   try { document.documentElement.dataset.theme = localStorage.getItem("hba-theme") === "light" ? "light" : "dark"; } catch (x) { document.documentElement.dataset.theme = "dark"; }
+  try { if (localStorage.getItem("hba-motion") === "off") document.documentElement.dataset.motion = "off"; } catch (x) { /* анимации включены */ }
 </script>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div id="root"></div>
+<!-- здесь же на время перехода лежит снимок прежней страницы -->
+<div id="stage"><div id="root"></div></div>
 <!-- сюда временно верстаются страницы документа перед снимком в PNG -->
 <div id="render-area" aria-hidden="true"></div>
 

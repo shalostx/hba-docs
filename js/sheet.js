@@ -29,6 +29,7 @@ window.Sheet = (() => {
   function create(box, { onOpen, onPage } = {}) {
     let seq = 0, pages = [], at = 0, marked = null, fresh = true; // fresh — документ показывается впервые и мягко проявляется
     const tabs = box.parentElement.querySelector(".pages"), copied = new Set(); // copied — уже скопированные страницы
+    const shown = () => [...box.children].find((x) => !x.hidden && !x.classList.contains("sheet-out"));
     const alive = (my) => my === seq && box.isConnected;
     const fit = () => pages.forEach((w) => { if (box.clientWidth) w.style.zoom = box.clientWidth / +w.dataset.w; });
     const go = (i) => {
@@ -57,6 +58,7 @@ window.Sheet = (() => {
       if (!list.length) return;
       const ranges = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       for (let n; (n = walk.nextNode());) {
+        if (n.parentElement.closest(".sheet-out")) continue;
         for (const x of list) for (let i = n.data.indexOf(x); i >= 0; i = n.data.indexOf(x, i + x.length)) {
           const r = new Range(); r.setStart(n, i); r.setEnd(n, i + x.length); ranges.push(r);
         }
@@ -66,14 +68,21 @@ window.Sheet = (() => {
       const on = pages.findIndex((w) => ranges.some((r) => w.contains(r.startContainer)));
       if (turn && on >= 0 && !ranges.some((r) => pages[at].contains(r.startContainer))) go(on);
     }
+    // прежний документ или серая заготовка растворяется поверх нового, а не пропадает
+    const dissolve = (was) => {
+      if (!fresh || !was || document.documentElement.dataset.motion === "off") return;
+      const out = document.createElement("div");
+      out.className = "sheet-out"; out.appendChild(was); box.appendChild(out);
+      out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 340, easing: "ease-in-out", fill: "both" }).onfinish = () => out.remove();
+    };
     async function render(templateId, v, l) {
       const my = ++seq, t = HBA.templates[templateId];
       if (t.output === "text") {
-        const old = box.querySelector(".paper-text")?.scrollTop || 0;
+        const old = box.querySelector(".paper-text")?.scrollTop || 0, was = shown();
         pages = [];
         box.innerHTML = `<div class="paper-text" tabindex="0">${textHtml(t, v, l)}</div>`;
         box.firstChild.scrollTop = old;
-        if (fresh) box.firstChild.classList.add("appear");
+        dissolve(was);
         paintTabs(); onPage?.();
       } else {
         const tmp = document.createElement("div"); area.appendChild(tmp);
@@ -87,8 +96,9 @@ window.Sheet = (() => {
           return w;
         });
         tmp.remove();
-        if (fresh) pages.forEach((w) => w.classList.add("appear"));
+        const was = shown();
         box.replaceChildren(...pages);
+        dissolve(was);
         fit(); go(at);
       }
       fresh = false;
