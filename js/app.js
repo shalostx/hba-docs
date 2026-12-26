@@ -31,6 +31,10 @@
     bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
     folder: '<path d="M3 6h6l2 3h10v11H3z"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   };
   const icon = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
@@ -83,51 +87,69 @@
     });
   }
 
+  // ---------- тема ----------
+  // выбранная тема ставится до отрисовки страницы (скрипт в index.html), по умолчанию тёмная
+  const isLight = () => document.documentElement.dataset.theme === "light";
+  function setTheme(name) {
+    document.documentElement.dataset.theme = name;
+    localStorage.setItem("hba-theme", name);
+    document.querySelector('meta[name="theme-color"]').content = name === "light" ? "#e6eff5" : "#0e1820";
+    document.querySelectorAll("[data-theme-btn]").forEach((b) => (b.innerHTML = themeLabel()));
+  }
+  const themeLabel = () => `${icon(isLight() ? "moon" : "sun")}${isLight() ? "Тёмная тема" : "Светлая тема"}`;
+  document.addEventListener("click", (ev) => { if (ev.target.closest("[data-theme-btn]")) setTheme(isLight() ? "dark" : "light"); });
+  // выпадающие меню закрываются после выбора, по клику мимо и по Esc
+  const closeMenus = (keep) => document.querySelectorAll("details.menu[open]").forEach((d) => { if (d !== keep) d.open = false; });
+  document.addEventListener("click", (ev) => { const m = ev.target.closest("details.menu"); closeMenus(m && !ev.target.closest(".menu-list :is(a, button)") ? m : null); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenus(); });
+
   // ---------- каркас ----------
-  let shownHash = null; // адрес показанной вкладки: при переходе на другую страница открывается сверху
-  function shell(active, title, body) {
-    const nav = (href, key, ic, text) => `<a href="${href}" class="${active === key ? "active" : ""}">${icon(ic)}${text}</a>`;
-    const nick = profile.login || profile.username || profile.discord || "user";
-    const navTop = document.querySelector(".nav")?.scrollTop || 0; // на низких экранах меню прокручивается отдельно
+  let shownHash = null; // адрес показанной вкладки: при переходе на другую страницу открывается сверху
+  // side — что показать справа (документ), fit — всё на одном экране, pick — документ выбирают в списке, tools — кнопки рядом с заголовком
+  function shell(active, title, body, { side = "", fit = false, pick = fit, tools = "" } = {}) {
+    const nav = (href, key, text) => `<a href="${href}" class="${active === key ? "active" : ""}" ${active === key ? 'aria-current="page"' : ""}>${text}</a>`;
+    const nick = profile.login || profile.username || profile.discord || "user", ok = isApproved();
+    const count = appCount ? `<span class="count" title="Заявок ждут решения: ${appCount}">${appCount}</span>` : "";
+    const manage = [
+      canReview() && nav("#/applications", "applications", `${icon("inbox")}Заявки${count}`),
+      isHead() && nav("#/staff", "staff", `${icon("users")}Сотрудники`),
+      ...(ok && isAdmin() ? [nav("#/admin/users", "users", `${icon("users")}Пользователи`), nav("#/admin/bans", "bans", `${icon("ban")}Чёрный список`),
+        nav("#/admin/log", "log", `${icon("log")}Журнал действий`), nav("#/admin/groups", "groups", `${icon("layers")}Группы`), nav("#/admin/access", "access", `${icon("lock")}Доступ к шаблонам`)] : []),
+    ].filter(Boolean);
+    const inManage = ["applications", "staff", "users", "bans", "log", "groups", "access"].includes(active);
+    const head = `<div class="ui-head"><h1>${e(title)}</h1>${tools ? `<div class="row">${tools}</div>` : ""}</div>`;
+    const view = `<div id="view">${flash ? `<div class="${flash.warn ? "warn" : "ok"}">${e(flash.warn || flash)}</div>` : ""}${body}</div>`;
     $root.innerHTML = `<div class="app">
-      <aside class="sidebar">
-        <a class="logo" href="#/"><span class="logo-mark">H</span><b>HBA Docs</b></a>
-        <nav class="nav">
-          <div class="nav-title">Основное</div>
-          ${isApproved() ? nav("#/", "home", "docs", "Документы") : ""}
-          ${isApproved() ? nav("#/new", "new", "plus", "Создать документ") : ""}
-          ${isApproved() ? nav("#/cases", "cases", "folder", "Дела") + nav("#/clients", "clients", "users", "Клиенты") : ""}
-          ${nav("#/profile", "profile", "user", "Личный кабинет")}
-          ${isApproved() ? nav("#/news", "news", "news", "Новости") : ""}
-          ${canReview() ? `<div class="nav-title">Руководство</div>
-            ${nav("#/applications", "applications", "inbox", `Заявки${appCount ? `<span class="count" title="Ждут решения">${appCount}</span>` : ""}`)}` : ""}
-          ${isHead() ? nav("#/staff", "staff", "users", "Сотрудники") : ""}
-          ${isApproved() && isAdmin() ? `<div class="nav-title">Администрирование</div>
-            ${nav("#/admin/users", "users", "users", "Пользователи")}
-            ${nav("#/admin/bans", "bans", "ban", "Чёрный список")}
-            ${nav("#/admin/log", "log", "log", "Журнал действий")}
-            ${nav("#/admin/groups", "groups", "layers", "Группы")}
-            ${nav("#/admin/access", "access", "lock", "Доступ к шаблонам")}` : ""}
+      <header class="ui-top">
+        <a class="logo" href="#/">HBA Docs</a>
+        <nav class="nav" aria-label="Разделы">
+          ${ok ? nav("#/", "home", "Документы") + nav("#/cases", "cases", "Дела") + nav("#/clients", "clients", "Клиенты") + nav("#/news", "news", "Новости") : nav("#/profile", "profile", "Личный кабинет")}
+          ${manage.length ? `<details class="menu"><summary class="${inManage ? "active" : ""}">Управление${count}</summary><div class="menu-list">${manage.join("")}</div></details>` : ""}
         </nav>
-        <div class="side-bottom">
-          <div class="me"><div class="avatar">${e(nick[0].toUpperCase())}</div>
-            <div class="who"><b>${e(profile.full_name || nick)}</b>${isApproved() ? groupPill(profile.group_id) : statusPill(statusOf(profile))}</div></div>
-          <button class="btn ghost small" id="logout" style="width:100%">${icon("logout")}Выйти</button>
-        </div>
-      </aside>
-      <div class="main">
-        <header class="topbar panel"><h1>${e(title)}</h1>
-          <div class="row">${Store.demo ? `<span class="pill">Демо-режим</span>` : ""}<span class="muted">@${e(nick)}</span>
-            ${isApproved() ? `<div class="bell" id="bell"><button type="button" class="btn ghost small bell-btn" id="bell-btn" aria-label="Уведомления" aria-expanded="false">${icon("bell")}<span class="bell-n" id="bell-n" hidden></span></button><div class="bell-panel" id="bell-panel" hidden></div></div>` : ""}</div></header>
-        <div id="view">${flash ? `<div class="${flash.warn ? "warn" : "ok"}">${e(flash.warn || flash)}</div>` : ""}${body}</div>
-      </div></div>`;
+        <span class="ui-gap"></span>
+        ${Store.demo ? `<span class="pill demo">Демо-режим</span>` : ""}
+        ${ok ? `<div class="search">${icon("search")}<input type="search" id="gq" aria-label="Поиск по документам" placeholder="Номер или клиент" autocomplete="off"></div>
+          <a class="btn" href="#/new">Создать</a>
+          <div class="bell" id="bell"><button type="button" class="btn ghost icon bell-btn" id="bell-btn" aria-label="Уведомления" aria-expanded="false">${icon("bell")}<span class="bell-n" id="bell-n" hidden></span></button><div class="bell-panel" id="bell-panel" hidden></div></div>` : ""}
+        <details class="menu right"><summary class="avatar" aria-label="Мой аккаунт" title="${e(profile.full_name || nick)}">${e(nick[0].toUpperCase())}</summary>
+          <div class="menu-list"><div class="me"><div class="who"><b>${e(profile.full_name || nick)}</b><span class="muted">@${e(nick)}</span>${ok ? groupPill(profile.group_id) : statusPill(statusOf(profile))}</div></div>
+            <a href="#/profile">${icon("user")}Личный кабинет</a>
+            <button type="button" data-theme-btn>${themeLabel()}</button>
+            <button type="button" id="logout">${icon("logout")}Выйти</button></div></details>
+      </header>
+      <main class="main">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
     flash = "";
-    document.querySelector(".nav").scrollTop = navTop;
     Shots.bind($root); // поля для скриншотов (js/shots.js)
     bindBell();
     if (shownHash !== location.hash) { shownHash = location.hash; window.scrollTo(0, 0); }
-    document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
+    // поиск из шапки: на главной фильтрует список сразу, с других страниц открывает её по Enter
+    const nav1 = $root.querySelector(".nav"), cur = nav1.querySelector(".active"); // на телефоне меню прокручивается вбок
+    if (cur) nav1.scrollLeft = cur.offsetLeft - nav1.offsetLeft - 60;
+    const gq = document.getElementById("gq");
+    if (gq) gq.onkeydown = (ev) => { if (ev.key === "Enter" && active !== "home" && gq.value.trim()) { home.q = gq.value; home.tab = "all"; location.hash = "#/"; } };
+    document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); Object.assign(home, { id: null, q: "", tab: "all" }); if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
   }
+  const paper = (dock = "") => `<div class="sheet"><div class="pages" role="group" aria-label="Страницы документа"></div><div class="paper" id="paper"><p class="loading">Готовлю документ…</p></div></div><div class="dock" id="dock">${dock}</div>`;
 
   // ---------- колокольчик уведомлений ----------
   // Уведомления считаются по документам (js/deadlines.js); в базе хранится только то, что уже прочитано.
@@ -195,10 +217,11 @@
   // <… data-due="мс"> раз в секунду обновляет подпись; [data-over] и [data-wait] видны после срока и до него
   function tickDue() {
     const now = Date.now();
+    document.querySelectorAll("[data-bar]").forEach((el) => (el.style.width = `${Math.min(100, Math.max(4, 100 - (+el.dataset.bar - now) / 864e3))}%`)); // сколько суток срока прошло
     document.querySelectorAll("[data-due]").forEach((el) => {
       const ms = +el.dataset.due - now, over = ms <= 0;
       el.classList.toggle("over", over);
-      const text = el.dataset.clock !== undefined ? Deadlines.clock(ms) : over ? `Просрочен на ${Deadlines.left(ms)}` : `Осталось ${Deadlines.left(ms)}`;
+      const text = el.dataset.clock !== undefined ? Deadlines.clock(ms) : el.dataset.big !== undefined ? `${Deadlines.left(ms)}${over ? " назад" : ""}` : el.dataset.until !== undefined ? `Срок ${over ? "истёк" : "до"} ${el.dataset.until}` : over ? `Просрочен на ${Deadlines.left(ms)}` : `Осталось ${Deadlines.left(ms)}`;
       if (el.textContent !== text) el.textContent = text;
       const box = el.closest("[data-duebox]");
       if (box) { box.querySelectorAll("[data-over]").forEach((x) => (x.hidden = !over)); box.querySelectorAll("[data-wait]").forEach((x) => (x.hidden = over)); }
@@ -236,7 +259,7 @@
       : canUse("prosecutor_complaint") ? `<a class="btn" data-over href="#/new/prosecutor_complaint/request/${doc.id}" hidden>${icon("file")}Создать жалобу</a>` : "";
     return `<div class="card due-card" data-duebox><div class="card-head"><h2>${icon("clock")}<span data-wait>До конца срока ответа:</span><span data-over hidden>Срок ответа истёк, просрочка:</span></h2><span class="muted">${e(until)}</span></div>
       <div class="row due-row"><span class="due-clock" data-due="${+due}" data-clock></span>${mine ? complaint : ""}</div>
-      ${mine ? `<form id="af" class="row" autocomplete="off"><input name="url" data-shot type="url" pattern="https?://.+" title="Ссылка начинается с https://" placeholder="Ссылка на ответ (скриншот, пост, альбом)" style="flex:1" required>
+      ${mine ? `<form id="af" autocomplete="off"><input name="url" data-shot type="url" pattern="https?://.+" title="Ссылка начинается с https://" placeholder="Ссылка на ответ (скриншот, пост, альбом)" required>
         <button class="btn ghost">${icon("check")}Ответ получен</button></form><div id="dmsg"></div>` : ""}</div>`;
   }
   function bindDue(doc) {
@@ -305,7 +328,7 @@
   // ---------- вход и регистрация (логин и пароль; после регистрации нужна одобренная заявка) ----------
   function viewLogin(reg) {
     $root.innerHTML = `<div class="auth"><div class="card">
-      <div class="logo"><span class="logo-mark">H</span><b>HBA Docs</b></div>
+      <button type="button" class="btn ghost small ui-theme" data-theme-btn>${themeLabel()}</button><div class="logo">HBA Docs</div>
       <h1>${reg ? "Регистрация" : "Добро пожаловать"}</h1>
       <p>${reg ? "Создайте аккаунт, заполните личный кабинет и отправьте заявку." : "Генерация документов по шаблонам. Войдите по логину и паролю."}</p>
       <div class="tabs auth-tabs"><label><input type="radio" name="am" value="in" ${reg ? "" : "checked"}> Вход</label>
@@ -322,7 +345,7 @@
         <label>Повторите пароль<input name="password2" type="password" required autocomplete="new-password" placeholder="Ещё раз"></label>
         <button class="btn">Зарегистрироваться</button>
         <small class="muted">Документы станут доступны после того, как руководство Коллегии одобрит заявку.</small></form>
-      ${Store.demo ? `<p class="muted" style="margin:14px 0 0;font-size:12px">Демо-режим: данные хранятся только в этом браузере. Первый пользователь становится администратором без заявки.</p>` : ""}
+      ${Store.demo ? `<p class="muted" style="margin:16px 0 0;font-size:13px">Демо-режим: данные хранятся только в этом браузере. Первый пользователь становится администратором без заявки.</p>` : ""}
     </div></div>`;
     document.querySelectorAll("input[name=am]").forEach((r) => (r.onchange = () => {
       document.getElementById("fin").classList.toggle("hidden", r.value !== "in");
@@ -378,41 +401,153 @@
   }
   const searchBox = `<span class="search">${icon("search")}<input type="search" id="q" placeholder="Поиск: клиент, номер, обвиняемый…" autocomplete="off"></span>`;
 
-  async function viewIndex() {
-    const [docs, news] = await Promise.all([Store.listDocs(), Store.listNews().catch(() => [])]);
-    const ready = docs.filter((d) => !d.draft), drafts = docs.length - ready.length;
-    const now = new Date();
-    const month = ready.filter((d) => { const c = new Date(d.created_at); return c.getMonth() === now.getMonth() && c.getFullYear() === now.getFullYear(); }).length;
-    const avail = Object.values(HBA.templates).filter((t) => canUse(t.id)).length;
-    // последнее объявление видно, пока его не закроют
-    const last = news[0], seen = +localStorage.getItem(`hba-news-seen-${profile.id}`) || 0;
-    shell("home", "Документы", `
-      ${last && last.id > seen ? `<div class="card news-banner"><div class="card-head"><h2>${icon(last.kind === "changelog" ? "spark" : "news")}${e(last.title)}</h2>
-          <span class="row"><a class="btn small ghost" href="#/news">Все объявления</a><button class="btn small ghost" id="hide-news" title="Скрыть">✕</button></span></div>
-        <div class="news-body">${fmtText(last.body)}</div><small class="muted">${e(kindName(last.kind))} · ${e(fmtDate(last.created_at))}${last.author_name ? ` · ${e(last.author_name)}` : ""}</small></div>` : ""}
-      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}
-      <div class="tiles">
-        <div class="tile"><div class="label">Всего документов</div><div class="value">${ready.length}</div></div>
-        <div class="tile"><div class="label">За этот месяц</div><div class="value">${month}</div></div>
-        <div class="tile"><div class="label">Черновики</div><div class="value">${drafts}</div></div>
-        <div class="tile"><div class="label">Доступно шаблонов</div><div class="value">${avail}</div></div>
-      </div>
-      <div class="card"><div class="card-head"><h2>Мои документы</h2><span class="row">${docs.length ? searchBox : ""}<a class="btn small" href="#/new">${icon("plus")}Создать</a></span></div>
-      <div id="msg"></div>${docsTable(docs)}</div>`);
-    bindDocsTable(viewIndex);
-    const hide = document.getElementById("hide-news");
-    if (hide) hide.onclick = () => { localStorage.setItem(`hba-news-seen-${profile.id}`, last.id); hide.closest(".card").remove(); };
+  // ---------- список документов слева, выбранный документ справа (главная и страница дела) ----------
+  const home = { id: null, tab: "all", q: "" }; // выбор на главной помнится, пока открыт сайт
+  const KINDS = { lawyer_request: "Запросы", legal_contract: "Договоры", prosecutor_complaint: "Жалобы", rehabilitation: "Реабилитация", staff_order: "Постановления" };
+  const wide = matchMedia("(min-width: 1061px)"); // на узком экране документ открывается отдельной страницей
+  const shortName = (d) => (d.title || "Без названия").split(" — ")[0].replace(/^Адвокатский запрос/, "Запрос");
+  const people = (d) => d.client || d.person || (Array.isArray(d.people) ? d.people.map((x) => x && x.name).filter(Boolean).join(", ") : "");
+  const docHref = (d, readonly) => `#/doc/${d.id}${d.draft && !readonly ? "/edit" : ""}`;
+  function docStatus(d, all) {
+    if (d.draft) return `<span class="draft">Черновик</span>`;
+    const st = Deadlines.requestState(d, all, Date.now());
+    if (st === "answered") return `<span class="good">Ответ получен</span>`;
+    if (st === "complaint") return `<span>Жалоба создана</span>`;
+    if (st) return `<span data-due="${+Deadlines.requestDue(d)}"></span>`;
+    const c = Deadlines.contractEnding(d, all, Date.now());
+    if (c) return `<span class="${c.days < 0 ? "danger" : "draft"}">${e(c.text)}</span>`;
+    return `<span>${d.template === "legal_contract" && d.period_to ? `До ${e(HBA.dateShort(d.period_to))}` : e(fmtDate(d.created_at))}</span>`;
+  }
+  // запросы, по которым ждём ответа: недавно просроченные и те, что истекают раньше
+  const waiting = (docs) => docs.filter((d) => ["over", "wait"].includes(Deadlines.requestState(d, docs, Date.now())))
+    .map((d) => ({ d, due: Deadlines.requestDue(d) })).filter((x) => Date.now() - x.due < 7 * 864e5).sort((a, b) => a.due - b.due);
+
+  // state: { id, tab, q }; docs — показанные документы, all — все, по ним считаются сроки
+  function browser(docs, { all = docs, state, readonly = false, empty = "", reload }) {
+    const kinds = Object.keys(KINDS).concat(Object.keys(HBA.templates).filter((k) => !KINDS[k])).filter((k) => docs.some((d) => d.template === k));
+    const tabs = [["all", "Все"], ...kinds.map((k) => [k, KINDS[k] || HBA.templates[k].name]), ...(docs.some((d) => d.draft) ? [["draft", "Черновики"]] : [])];
+    if (!tabs.some(([k]) => k === state.tab)) state.tab = "all";
+    docs.forEach((d) => (d.dueState = Deadlines.requestState(d, all, Date.now())));
+    const html = !docs.length ? `<div class="docs-list"><p class="muted">${empty}</p></div>` : `
+      ${tabs.length > 2 ? `<div class="tabs" id="dtabs">${tabs.map(([k, n]) => `<button type="button" data-tab="${k}">${e(n)}</button>`).join("")}</div>` : ""}
+      <div id="msg"></div>
+      <div class="docs-list" id="dlist">${docs.map((d) => `<a href="${docHref(d, readonly)}" data-id="${d.id}" data-q="${e(haystack(d))}" title="${e(`${d.title || ""}, создан ${fmtDateTime(d.created_at)}`)}">
+        <b>${e(shortName(d))}</b><span class="muted">${e(people(d))}</span>${docStatus(d, all)}</a>`).join("")}
+        <p class="muted" id="nothing" hidden>Ничего не найдено. Измените поиск или выберите «Все».</p></div>`;
+
+    function bind() {
+      const box = document.getElementById("paper"), dock = document.getElementById("dock");
+      const byId = new Map(docs.map((d) => [String(d.id), d])), full = new Map();
+      const load = (id) => { if (!full.has(id)) full.set(id, Store.getDoc(id).catch((x) => { full.delete(id); throw x; })); return full.get(id); };
+      const sheet = Sheet.create(box, { onOpen: (i) => zoomDoc(i), onPage: () => copyLabels(sheet) });
+      let seq = 0;
+      const dataOf = async (id) => {
+        const doc = await load(id), t = HBA.templates[doc.template];
+        if (!t) throw new Error("Шаблон не найден");
+        return { doc, t, v: t.upgrade ? t.upgrade(doc.data) : doc.data, l: doc.data._lawyer || (readonly ? {} : lawyerFrom(profile)) };
+      };
+      const zoomDoc = async (i) => { const { doc, v, l } = await dataOf(state.id); openViewer(await Sheet.pngs(doc.template, v, l), i); };
+      const paintDock = (d) => {
+        const t = HBA.templates[d.template], c = Deadlines.complaintFor(d, all), text = t?.output === "text";
+        // копируют чаще всего, поэтому главная кнопка — «Скопировать», рядом следующий шаг по документу
+        const next = readonly ? ["Открыть", docHref(d, true)] : d.draft ? ["Продолжить", docHref(d)]
+          : d.dueState === "over" && c ? ["Продолжить жалобу", `#/doc/${c.id}/edit`]
+          : d.dueState === "over" && canUse("prosecutor_complaint") ? ["Создать жалобу", `#/new/prosecutor_complaint/request/${d.id}`]
+          : d.dueState === "wait" ? ["Отметить ответ", docHref(d)] : ["Открыть", docHref(d)];
+        const more = [!d.draft && !text && `<button type="button" id="dget">${icon("download")}Скачать PNG</button>`,
+          next[1] !== docHref(d, readonly) && `<a href="${docHref(d, readonly)}">${icon("file")}Открыть документ</a>`,
+          !readonly && !d.draft && next[1] !== `#/doc/${d.id}/edit` && `<a href="#/doc/${d.id}/edit">${icon("edit")}Изменить</a>`,
+          d.forum && `<a href="${e(d.forum)}" target="_blank" rel="noopener">${icon("forum")}Пост на форуме ↗</a>`,
+          d.case_id && !location.hash.startsWith("#/case/") && `<a href="#/case/${d.case_id}">${icon("folder")}Открыть дело</a>`,
+          !readonly && `<button type="button" class="danger" id="ddel">${icon("trash")}Удалить</button>`].filter(Boolean);
+        dock.innerHTML = `${d.draft ? "" : copyBtn('id="dcopy"')}
+          <a class="btn ${d.draft ? "main-act" : ""}" href="${next[1]}">${next[0]}</a>
+          ${more.length ? `<details class="menu right up"><summary class="btn icon" aria-label="Ещё действия">${icon("more")}</summary><div class="menu-list">${more.join("")}</div></details>` : ""}`;
+        const cp = document.getElementById("dcopy"), get = document.getElementById("dget"), del = document.getElementById("ddel");
+        if (cp) cp.onclick = () => text
+          ? copyAct(cp, async () => { const { v, l } = await dataOf(d.id); await copyText(t.render(v, l)); }, () => stamp())
+          : copyPage(cp, sheet, async (i) => { const { doc, v, l } = await dataOf(d.id); return (await Sheet.pngs(doc.template, v, l, i))[0]; }, { same: () => state.id === String(d.id) });
+        if (get) get.onclick = () => busy(cp, async () => { // меню закрывается, поэтому ход скачивания виден на главной кнопке
+          const { doc, v, l } = await dataOf(d.id);
+          await savePngs(await Sheet.pngs(doc.template, v, l), t.fileName(v, l));
+        }, "Скачано");
+        if (del) del.onclick = async () => {
+          if (!(await ask(`Удалить ${shortName(d)}?`, { ok: "Удалить", danger: true }))) return;
+          try { await Store.deleteDoc(d.id); if (state.id === String(d.id)) state.id = null; reload(); } catch (x) { msg(err(x.message)); }
+        };
+      };
+      const select = async (id) => {
+        const d = byId.get(String(id)), my = ++seq;
+        if (!d) { dock.innerHTML = ""; return sheet.note(docs.length ? "Выберите документ в списке." : "Здесь появится выбранный документ."); }
+        if (state.id !== String(id)) sheet.reset();
+        state.id = String(id);
+        document.querySelectorAll("[data-id]").forEach((a) => { a.classList.toggle("sel", a.dataset.id === state.id); a.toggleAttribute("aria-current", a.dataset.id === state.id); });
+        if (!wide.matches) return;
+        paintDock(d);
+        try { const { doc, v, l } = await dataOf(state.id); if (my === seq) await sheet.render(doc.template, v, l); }
+        catch (x) { if (my === seq) sheet.note(e(x.message)); }
+      };
+      document.querySelectorAll("a[data-id]").forEach((a) => {
+        a.onclick = (ev) => { if (!wide.matches || ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); select(a.dataset.id); };
+        a.ondblclick = () => { if (wide.matches) location.hash = a.getAttribute("href"); };
+      });
+      const filter = () => {
+        const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let n = 0;
+        document.querySelectorAll("#dlist > a").forEach((a) => {
+          const d = byId.get(a.dataset.id);
+          const ok = (state.tab === "all" || (state.tab === "draft" ? d.draft : d.template === state.tab)) && words.every((w) => a.dataset.q.includes(w));
+          a.hidden = !ok; n += ok;
+        });
+        const none = document.getElementById("nothing"); if (none) none.hidden = n > 0;
+        document.querySelectorAll("[data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === state.tab); b.setAttribute("aria-pressed", String(b.dataset.tab === state.tab)); });
+      };
+      document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; filter(); }));
+      filter();
+      const first = byId.has(state.id) ? state.id : waiting(docs)[0]?.d.id ?? docs[0]?.id;
+      select(first);
+      const onWide = () => { if (box.isConnected) select(state.id); else wide.removeEventListener("change", onWide); };
+      wide.addEventListener("change", onWide);
+      return { filter };
+    }
+    return { html, bind };
   }
 
+  async function viewIndex() {
+    const [docs, news] = await Promise.all([Store.listDocs(), Store.listNews().catch(() => [])]);
+    // последнее объявление видно, пока его не закроют
+    const last = news[0], seen = +localStorage.getItem(`hba-news-seen-${profile.id}`) || 0;
+    const wait = waiting(docs), list = browser(docs, { state: home, reload: viewIndex, empty: `Пока нет документов. Нажмите «Создать», чтобы сделать первый.` });
+    shell("home", wait.length ? "Ждём ответа" : "Документы", `
+      ${last && last.id > seen ? `<div class="news-banner">${icon(last.kind === "changelog" ? "spark" : "news")}<a href="#/news"><b>${e(last.title)}</b> <span class="muted">${e(last.body.split("\n")[0])}</span></a>
+          <button type="button" class="btn small ghost" id="hide-news">Скрыть</button></div>` : ""}
+      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}
+      ${wait.length ? `<div class="waits">${wait.slice(0, 3).map(({ d, due }) => `<a class="wait-card" href="#/doc/${d.id}" data-id="${d.id}">
+          <span><b class="t">${e(d.num || shortName(d))}</b><span class="muted t">${e(d.client || "")}</span></span>
+          <strong data-due="${+due}" data-big></strong><div class="bar"><i data-bar="${+due}"></i></div>
+          <span class="muted until" data-due="${+due}" data-until="${e(iso(due) === iso(new Date()) ? fmtDateTime(due).slice(-5) : `${p2(due.getDate())}.${p2(due.getMonth() + 1)}, ${fmtDateTime(due).slice(-5)}`)}"></span></a>`).join("")}</div>` : ""}
+      ${list.html}`, { side: paper(), fit: true });
+    const { filter } = list.bind(), gq = document.getElementById("gq");
+    gq.value = home.q;
+    gq.oninput = () => { home.q = gq.value; filter(); };
+    const hide = document.getElementById("hide-news");
+    if (hide) hide.onclick = () => { localStorage.setItem(`hba-news-seen-${profile.id}`, last.id); hide.closest(".news-banner").remove(); };
+  }
+
+  // картинка карточек «Тексты для форума»: при наведении машинка печатает строки, лист едет вверх (css: .typer)
+  const TYPER = `<svg class="typer" viewBox="0 0 104 108" aria-hidden="true">
+    <g class="ty-paper"><rect x="25" y="13" width="54" height="62" rx="4" fill="#fff"/><path d="M33 24h38"/><path pathLength="1" class="ty-line" d="M33 33h32"/><path pathLength="1" class="ty-line" d="M33 42h38"/><path pathLength="1" class="ty-line" d="M33 51h26"/></g>
+    <g fill="#35566c"><rect x="13" y="56" width="78" height="11" rx="5.5"/><rect x="5" y="58" width="10" height="7" rx="3"/><rect x="89" y="58" width="10" height="7" rx="3"/></g>
+    <path fill="#7394ac" d="M21 63h62a5 5 0 0 1 5 4l8 32a6 6 0 0 1-6 7H14a6 6 0 0 1-6-7l8-32a5 5 0 0 1 5-4z"/><rect x="38" y="67" width="28" height="4" rx="2" fill="#35566c"/>
+    <g fill="#f2f7fa">${[[79, 27, 6], [87.5, 24, 6]].map(([y, x, n], r) => Array.from({ length: n }, (_, i) => `<circle class="ty-key" style="animation-delay:${((i * 5 + r * 3) % 7) * 0.09}s" cx="${x + i * (r ? 11.2 : 10)}" cy="${y}" r="3.1"/>`).join("")).join("")}<rect class="ty-key" style="animation-delay:.3s" x="35" y="94.5" width="34" height="5" rx="2.5"/></g></svg>`;
   function viewNew() {
     const card = (t) => canUse(t.id)
-        ? `<a class="tpl" href="#/new/${t.id}"><span class="ico-box">${icon("file")}</span><b>${e(t.name)}</b><span>${e(t.description)}</span></a>`
-        : `<div class="tpl locked" title="Нет доступа"><span class="ico-box">${icon("lock")}</span><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
+        ? `<a class="tpl" href="#/new/${t.id}"><b>${e(t.name)}</b><span>${e(t.description)}</span>${t.output === "text" ? TYPER : "<i></i>"}</a>`
+        : `<div class="tpl locked" title="Нет доступа"><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
     const all = Object.values(HBA.templates);
-    shell("new", "Создать документ", `<div class="card"><h2>Документы (PNG)</h2><div class="tpl-list">
-      ${all.filter((t) => t.output !== "text").map(card).join("")}</div></div>
-      <div class="card"><h2>Тексты для форума</h2><p class="muted" style="margin-top:-6px">Заполняете форму и получаете готовый текст для вставки на форум.</p><div class="tpl-list">
-      ${all.filter((t) => t.output === "text").map(card).join("")}</div></div>`);
+    shell("new", "Создать документ", `<div class="tpl-list">${all.filter((t) => t.output !== "text").map(card).join("")}</div>
+      <h2 style="margin-top:14px">Тексты для форума</h2><p class="muted" style="margin:-10px 0 0">Заполняете форму и получаете готовый текст для вставки на форум.</p>
+      <div class="tpl-list">${all.filter((t) => t.output === "text").map(card).join("")}</div>`);
   }
 
   // ---------- личный кабинет ----------
@@ -429,14 +564,14 @@
         <p class="muted">${when(p.reviewed_at)}${p.reviewed_by_name ? ` · ${e(p.reviewed_by_name)}` : ""}. Исправьте данные и отправьте заявку снова.</p>` : ""}</div>`;
     shell("profile", "Личный кабинет", `${appCard}
       ${needLogin ? `<div class="card login-card"><h2>Задайте логин и пароль</h2>
-        <p class="muted" style="margin-top:-6px">Вход через Discord отключён. Задайте логин и пароль, иначе после выхода вы не сможете войти.</p><div id="lmsg"></div>
+        <p class="muted" style="margin-top:0">Вход через Discord отключён. Задайте логин и пароль, иначе после выхода вы не сможете войти.</p><div id="lmsg"></div>
         <form id="lf" class="row" autocomplete="off" style="align-items:flex-end">
-          <label style="flex:1;margin:0">Логин<input name="login" required placeholder="Латиница, цифры, точка, _ или -"></label>
-          <label style="flex:1;margin:0">Пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+          <label style="flex:1 1 200px">Логин<input name="login" required placeholder="Латиница, цифры, точка, _ или -"></label>
+          <label style="flex:1 1 200px">Пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
           <button class="btn">Сохранить</button></form></div>` : ""}
       <div class="card">
       <div class="card-head"><h2>Данные для документов</h2>${st === "approved" ? groupPill(p.group_id) : ""}</div>
-      <p class="muted" style="margin-top:-6px">Подставляются в документы автоматически.</p><div id="msg"></div>
+      <p class="muted" style="margin-top:0">Подставляются в документы автоматически.</p><div id="msg"></div>
       <form id="pf"><div class="grid">
         <label>ФИО<input name="full_name" value="${e(p.full_name)}" placeholder="Aris Lovelace" required></label>
         <label>Номер паспорта<input name="passport" value="${e(p.passport)}" placeholder="501500" required></label>
@@ -450,8 +585,8 @@
       </div>
       <h2 style="margin-top:8px">Подпись</h2>
       <div class="sig-current" id="sigcur"></div>
-      <div class="tabs">
-        <label><input type="radio" name="mode" value="keep" checked> Оставить</label>
+      <p class="muted" id="sigmode" style="margin:0 0 6px">Сменить подпись</p>
+      <div class="tabs" role="radiogroup" aria-labelledby="sigmode">
         <label><input type="radio" name="mode" value="font"> Шрифтом из ФИО</label>
         <label><input type="radio" name="mode" value="draw"> Нарисовать</label>
         <label><input type="radio" name="mode" value="upload"> Загрузить</label>
@@ -466,8 +601,8 @@
         <button type="button" class="btn ghost ${apply ? "hidden" : ""}" id="undo">Отменить</button></div></form></div>
       ${p.login || Store.demo ? `<div class="card"><div class="card-head"><h2>Вход на сайт</h2><span class="muted">Логин: <b>${e(p.login || p.username)}</b></span></div><div id="pmsg"></div>
         <form id="pwf" class="row" autocomplete="off" style="align-items:flex-end">
-          <label style="flex:1;margin:0">Новый пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
-          <label style="flex:1;margin:0">Повторите<input name="password2" type="password" required autocomplete="new-password"></label>
+          <label style="flex:1 1 200px">Новый пароль<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+          <label style="flex:1 1 200px">Повторите<input name="password2" type="password" required autocomplete="new-password"></label>
           <button class="btn ghost">Сменить пароль</button></form></div>` : ""}`);
     const pwf = document.getElementById("pwf");
     if (pwf) pwf.onsubmit = async (ev) => {
@@ -539,7 +674,7 @@
         showSig();
         document.querySelector(".me .who b").textContent = profile.full_name || profile.username || "";
         msg(`<div class="ok">Сохранено</div>`);
-        form.querySelector('input[name=mode][value=keep]').checked = true;
+        form.querySelectorAll("input[name=mode]").forEach((r) => (r.checked = false));
         ["draw", "upload", "fonts"].forEach((id) => document.getElementById(id).classList.add("hidden"));
         dirty = false; document.getElementById("file").value = "";
         saved = snap(); refresh();
@@ -579,16 +714,16 @@
       ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
       : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
       : `<input type="text" ${c.shot ? "data-shot" : ""} data-k="${c.key}" placeholder="${e(c.placeholder || c.label)}" class="${c.wide ? "fl-wide" : ""}">`;
-    const dateInput = (attrs, picker, value = "") => `<span class="date-field">
+    const dateInput = (attrs, value = "") => `<span class="date-field">
           <input ${attrs} type="text" inputmode="numeric" maxlength="10" placeholder="дд/мм/гггг"
             pattern="\\d{2}/\\d{2}/\\d{4}" title="Формат: день/месяц/год, например 13/10/2026" value="${e(value)}">
-          <span class="cal" title="Выбрать в календаре">${icon("cal")}<input type="date" tabindex="-1" ${picker}></span></span>`;
+          <button type="button" class="cal" title="Выбрать в календаре" aria-label="Выбрать в календаре" aria-haspopup="dialog" aria-expanded="false">${icon("cal")}</button></span>`;
     // список карточками (cards: true): у каждой колонки подпись, есть колонки-даты
-    const cellHtml = (c) => `<label data-col="${c.key}">${e(c.label)}${c.type === "date" ? dateInput(`data-k="${c.key}"`, `data-for-k="${c.key}"`) : colHtml(c)}</label>`;
-    shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `<div class="card">
-      ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn" style="margin-bottom:14px">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
+    const cellHtml = (c) => `<label data-col="${c.key}">${e(c.label)}${c.type === "date" ? dateInput(`data-k="${c.key}"`) : colHtml(c)}</label>`;
+    shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `
+      ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
-      <form id="df" data-tpl="${e(id)}" autocomplete="off"><div class="grid">
+      <div class="fill"><div class="bar"><i id="filled"></i></div><p class="muted need" id="need" aria-live="polite"></p></div><form id="df" data-tpl="${e(id)}" autocomplete="off"><div class="grid">
       ${Cases.pickHtml(t, doc, pick)}
       ${t.fields.map((f) => f.type === "list"
         ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span>${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}<div class="fl-items" data-list="${f.name}"></div>
@@ -602,29 +737,20 @@
             `<option value="${e(o.value)}" ${String(def(f)) === o.value ? "selected" : ""}>${e(o.label)}</option>`).join("")}</select>`
         : f.type === "time" ? `<input name="${f.name}" type="text" inputmode="numeric" maxlength="5" placeholder="чч:мм"
             pattern="([01]\\d|2[0-3]):[0-5]\\d" title="Формат: часы:минуты, например 12:21" value="${e(def(f))}" ${f.required ? "required" : ""}>`
-        : f.type === "date" ? dateInput(`name="${f.name}" ${f.required ? "required" : ""}`, `data-for="${f.name}"`, HBA.toDmy(def(f)))
+        : f.type === "date" ? dateInput(`name="${f.name}" ${f.required ? "required" : ""}`, HBA.toDmy(def(f)))
         : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
           value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
         ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
-      </div><div class="warn" id="notice" style="margin-top:14px" hidden></div><div class="row form-actions">
-        <button class="btn" id="done" disabled>${icon("check")}Готово</button>
-        ${draftMode ? `<button type="button" class="btn ghost" id="draft">Сохранить черновик</button>` : ""}
-        ${doc ? `<a class="btn ghost" href="${doc.draft ? "#/" : `#/doc/${doc.id}`}">Отмена</a>` : ""}
-        <span class="muted need" id="need"></span></div></form></div>
-      <div class="card live-card"><div class="card-head"><h2>Предпросмотр</h2><span class="muted" id="pvstate">обновляется по мере ввода</span></div>
-        <div id="live" class="live"><p class="loading">Готовлю предпросмотр…</p></div></div>`);
+      </div><div class="warn" id="notice" style="margin-bottom:16px" hidden></div></form>`,
+      { side: paper(`<button class="btn main-act" id="done" form="df" disabled>Готово</button>
+        ${draftMode ? `<button type="button" class="btn" id="draft">${doc ? "Сохранить черновик" : "В черновики"}</button>` : ""}
+        ${doc ? `<a class="btn" href="${doc.draft ? "#/" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
     const form = document.getElementById("df");
     // без браузерной истории ввода в полях документов
     const noHistory = () => form.querySelectorAll("input, textarea").forEach((el) => el.setAttribute("autocomplete", "off"));
     noHistory();
-    // сумма прописью заполняется автоматически, пока её не правили вручную
-    t.fields.filter((f) => f.wordsFrom).forEach((f) => {
-      let auto = !doc;
-      form[f.name].oninput = () => (auto = false);
-      form[f.wordsFrom].addEventListener("input", () => { if (auto) form[f.name].value = dollarsToWords(form[f.wordsFrom].value); });
-    });
     // поля дат: ввод день/месяц/год с автоматическими «/», плюс выбор в календаре
-    const bindDate = (input, picker) => {
+    const bindDate = (input) => {
       input.addEventListener("input", (ev) => {
         if (ev.inputType && ev.inputType.startsWith("delete")) return;
         const d = input.value.replace(/\D/g, "").slice(0, 8);
@@ -632,19 +758,13 @@
         input.setCustomValidity("");
       });
       input.addEventListener("change", () => input.setCustomValidity(input.value && !HBA.fromDmy(input.value) ? "Нет такой даты" : ""));
-      picker.addEventListener("focus", () => { picker.value = HBA.fromDmy(input.value); });
-      // календарь открывается по клику в любом месте кнопки, а не только по центру
-      picker.closest(".cal").addEventListener("click", (ev) => {
-        ev.preventDefault();
-        picker.value = HBA.fromDmy(input.value);
-        try { picker.showPicker(); } catch { picker.focus(); picker.click(); }
-      });
-      picker.addEventListener("change", () => {
-        input.value = HBA.toDmy(picker.value); input.setCustomValidity("");
+      const cal = input.parentElement.querySelector(".cal");
+      cal.onclick = () => Pickers.calendar(cal, HBA.fromDmy(input.value), (v) => { // календарь сайта (js/pickers.js)
+        input.value = HBA.toDmy(v); input.setCustomValidity("");
         input.dispatchEvent(new Event("change", { bubbles: true }));
       });
     };
-    t.fields.filter((f) => f.type === "date").forEach((f) => bindDate(form[f.name], form.querySelector(`input[data-for="${f.name}"]`)));
+    t.fields.filter((f) => f.type === "date").forEach((f) => bindDate(form[f.name]));
     if (form.date && form.period_from) form.date.addEventListener("change", () => (form.period_from.value = form.date.value));
 
     // время: ввод чч:мм с автоматическим «:»
@@ -689,7 +809,7 @@
             const el = r.querySelector(`[data-k="${c.key}"]`), x = val && val[c.key];
             if (c.type === "checkbox") el.checked = !!x;
             else if (c.type === "select") el.value = x || c.options[0].value;
-            else if (c.type === "date") { el.value = HBA.toDmy(x); bindDate(el, r.querySelector(`[data-for-k="${c.key}"]`)); }
+            else if (c.type === "date") { el.value = HBA.toDmy(x); bindDate(el); }
             else el.value = x || "";
           });
           r.addEventListener("change", () => applyWhen(r));
@@ -789,43 +909,23 @@
       const m = missing(), warn = t.notice ? t.notice(values()) : "";
       notice.hidden = !warn; notice.textContent = warn || "";
       done.disabled = m.length > 0;
-      need.textContent = m.length ? `Осталось заполнить: ${m.slice(0, 4).join(", ")}${m.length > 4 ? ` и ещё ${m.length - 4}` : ""}` : "";
+      need.textContent = m.length ? `Осталось заполнить: ${m.slice(0, 4).join(", ")}${m.length > 4 ? ` и ещё ${m.length - 4}` : ""}` : "Всё заполнено, документ можно сохранять";
+      document.getElementById("need").title = document.getElementById("need").textContent;
+      const all = t.fields.filter((f) => f.required && !hiddenField(f)).length + 1;
+      document.getElementById("filled").style.width = `${m.length ? Math.max(6, Math.min(94, 100 * (1 - m.length / all))) : 100}%`;
     };
 
     // ---- предпросмотр в реальном времени ----
     const lawyerNow = () => (doc && !doc.draft ? withRole(doc.data._lawyer) : lawyerFrom(profile));
-    const live = document.getElementById("live"), pvstate = document.getElementById("pvstate");
-    let seq = 0, timer = null;
-    const renderLive = async () => {
-      const my = ++seq;
-      if (!document.body.contains(live)) return;
-      try {
-        const v = values(), l = lawyerNow();
-        if (t.output === "text") {
-          const extra = t.texts ? t.texts(v, l) : [];
-          live.innerHTML = extra.map((x) => `<div class="live-sub">${e(x.title)}</div><pre class="live-text">${e(x.text)}</pre>`).join("") +
-            `${extra.length ? `<div class="live-sub">Текст</div>` : ""}<pre class="live-text">${e(t.render(v, l))}</pre>`;
-          return;
-        }
-        const tmp = document.createElement("div"); $render.appendChild(tmp);
-        const pages = await HBA.renderPages(id, v, l, tmp);
-        if (my !== seq || !document.body.contains(live)) return tmp.remove();
-        live.replaceChildren(...pages.map((p, i) => {
-          const w = document.createElement("div");
-          w.className = "live-page"; w.dataset.w = p.offsetWidth; w.title = "Открыть крупно"; w.appendChild(p);
-          w.onclick = () => zoomLive(i);
-          return w;
-        }));
-        tmp.remove(); fitLive();
-        pvstate.textContent = `${pages.length} ${pages.length === 1 ? "страница" : pages.length < 5 ? "страницы" : "страниц"} · обновляется по мере ввода`;
-      } catch (x) { if (my === seq) pvstate.textContent = "Не удалось построить предпросмотр"; console.error(x); }
-    };
-    // клик по странице предпросмотра: та же картинка, что будет в PNG, во весь экран
-    const zoomLive = async (i) => {
-      const tmp = document.createElement("div"); $render.appendChild(tmp);
-      try { const pngs = await HBA.pagesToPng(await HBA.renderPages(id, values(), lawyerNow(), tmp), id); openViewer(pngs, i); }
-      finally { tmp.remove(); }
-    };
+    // клик по странице: та же картинка, что будет в PNG, во весь экран
+    const sheet = Sheet.create(document.getElementById("paper"), { onOpen: async (i) => openViewer(await Sheet.pngs(id, values(), lawyerNow()), i) });
+    let timer = null;
+    const renderLive = () => { if (form.isConnected) sheet.render(id, values(), lawyerNow()).catch((x) => { sheet.note("Не удалось построить документ"); console.error(x); }); };
+    // значение поля, в котором стоит курсор, подсвечивается в документе
+    const markField = (el) => sheet.mark(el && !["radio", "checkbox", "date"].includes(el.type) && el.name !== "case_pick" ? el.value : "");
+    form.addEventListener("focusin", (ev) => markField(ev.target));
+    form.addEventListener("focusout", () => sheet.mark(""));
+    form.addEventListener("input", (ev) => { if (ev.target === document.activeElement) markField(ev.target); });
     const changed = () => { syncAuto(); refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
     form.addEventListener("change", toggle);
     form.addEventListener("input", changed);
@@ -864,7 +964,7 @@
     Cases.bindPick(form, doc, Promise.all(lookups));
 
     const save = async (draft) => {
-      const btns = form.querySelectorAll(".form-actions .btn");
+      const btns = document.querySelectorAll("#dock button");
       btns.forEach((b) => (b.disabled = true));
       try {
         await Shots.ready(form); // черновик сохраняется вместе со скриншотами, которые ещё загружаются
@@ -899,11 +999,6 @@
     renderLive();
   }
 
-  // страницы предпросмотра масштабируются под ширину карточки
-  const fitLive = () => document.querySelectorAll("#live .live-page").forEach((w) => {
-    w.style.zoom = Math.min(1.5, w.parentElement.clientWidth / +w.dataset.w);
-  });
-  window.addEventListener("resize", fitLive);
   Shots.setViewer((srcs, i) => openViewer(srcs, i));
 
   // жалоба «Неисполнение адвокатского запроса» по выбранному запросу
@@ -929,56 +1024,145 @@
     const dated = ["lawyer_request", "legal_contract"].includes(doc.template) && !doc.draft;
     const siblings = dated ? await Store.listDocs(mine ? undefined : doc.user_id) : [];
     const ending = dated && Deadlines.contractEnding({ ...doc, client: doc.data.client_name, period_to: doc.data.period_to }, siblings, Date.now());
-    const when = `${e(fmtDateTime(doc.created_at))}${doc.updated_at ? ` · изменён ${e(fmtDateTime(doc.updated_at))}` : ""}`;
+    const url = doc.data._forum, main = text ? t.render(doc.data, lawyer) : "";
+    // шаги по порядку: файл или текст, сообщения, публикация, ссылка на пост. Сделанные помнит этот браузер
+    const KEY = `hba-steps-${doc.id}`, done = new Set((() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })());
+    const textStep = (key, name, value, note) => ({ key, name, note, act: copyBtn(`data-copy="${key}"`, ""),
+      more: `<details><summary>Показать текст</summary><textarea id="txt-${key}" readonly rows="${Math.min(16, value.split("\n").length + Math.ceil(value.length / 90) + 1)}">${e(value)}</textarea></details>` });
+    const steps = [
+      !text && { key: "png", name: "Скопировать документ", note: "Картинка в полном качестве, вставляется через Ctrl+V", act: `<div class="row"><button type="button" class="btn ghost" id="getpng">Скачать PNG</button>${copyBtn("data-page-copy", "")}</div>` },
+      ...extra.map((x, i) => textStep(`x${i}`, x.title, x.text, x.forum ? "Для публикации на форуме" : "Готовый текст")),
+      text && textStep("main", "Текст для форума", main, "Вставьте в сообщение на форуме"),
+      t.forumUrl && { key: "forum", name: "Опубликовать на форуме", note: "Откроется нужный раздел", act: `<a class="btn" data-step="forum" href="${e(t.forumUrl)}" target="_blank" rel="noopener">Перейти на форум ↗</a>` },
+      { key: "link", name: "Ссылка на пост", note: url || mine ? (doc.template === "lawyer_request" ? "Подставится в жалобу, если ответа не будет" : "Чтобы быстро найти публикацию") : "Не указана",
+        act: safeUrl(url) ? `<a class="btn ghost" href="${e(url)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : "",
+        more: mine ? `<form id="ff" autocomplete="off"><input name="forum" type="url" aria-label="Ссылка на пост" placeholder="https://forum.gta5rp.com/threads/…" value="${e(url || "")}"><button class="btn">Сохранить</button></form>` : "" },
+    ].filter(Boolean);
+    const isDone = (k) => (url && mine) || done.has(k);
+    const extraActs = `${mine || canReview() ? (doc.case_id ? `<a class="btn small ghost" href="#/case/${doc.case_id}">${icon("folder")}Открыть дело</a>` : doc.client_id ? `<a class="btn small ghost" href="#/client/${doc.client_id}">${icon("user")}Карточка клиента</a>` : "") : ""}`;
     shell(mine ? "home" : isAdmin() ? "users" : "cases", doc.title, `
       ${mine ? "" : `<div class="warn">Документ пользователя ${e(lawyer.full_name || "")}: ${isAdmin() ? `вы смотрите его как администратор. <a href="#/admin/user/${e(doc.user_id)}/docs">Все его документы</a>` : "вы можете его только смотреть."}</div>`}
       ${doc.draft ? `<div class="warn">Это черновик: документ ещё не готов.</div>` : ""}
       ${ending ? `<div class="warn">${e(ending.text)}: договор действует по ${e(HBA.dateShort(doc.data.period_to))}.</div>` : ""}
       ${dated ? dueCard(doc, siblings, mine) : ""}
-      <div class="card"><div class="card-head"><h2>${text ? "Текст для форума" : "Скачать картинки"}</h2><span class="muted">${when}</span></div>
-      <div class="row" id="btns">${text ? "" : `<span class="loading">Генерирую страницы…</span>`}</div></div>
-      ${extra.map((x, i) => textCard(x.title, x.text, `x${i}`, x.forum && t.forumUrl)).join("")}
-      ${text ? `<div id="out"></div>` : ""}
-      <div class="card forum-card"><div class="card-head"><h2>Пост на форуме</h2>${doc.data._forum ? `<a class="btn small ghost" href="${e(doc.data._forum)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : ""}</div>
-        ${mine ? `<form id="ff" class="row" autocomplete="off"><input name="forum" type="url" placeholder="https://forum.../threads/..." value="${e(doc.data._forum || "")}" style="flex:1">
-        <button class="btn ghost">Сохранить ссылку</button></form><div id="msg"></div>` : `<p class="muted">${doc.data._forum ? e(doc.data._forum) : "Ссылка не указана."}</p>`}</div>
-      ${text ? "" : `<div id="out"></div>`}`);
+      <div class="steps">${steps.map((x) => `<div class="step" data-key="${x.key}"><div><b>${e(x.name)}</b><br><span class="muted">${e(x.note)}</span></div>${x.act}${x.more || ""}</div>`).join("")}</div>
+      <div id="msg"></div>
+      <p class="muted" style="margin:0">Создан ${e(fmtDateTime(doc.created_at))}${doc.updated_at ? `, изменён ${e(fmtDateTime(doc.updated_at))}` : ""}</p>`,
+      { tools: extraActs, side: paper(`${text ? copyBtn('data-copy="main"') : copyBtn("data-page-copy")}
+        ${mine ? `<a class="btn" href="#/doc/${doc.id}/edit">Изменить</a>` : ""}`) });
+    const paintSteps = () => {
+      const cur = steps.find((x) => !isDone(x.key));
+      document.querySelectorAll(".step").forEach((el) => { el.classList.toggle("done", !!isDone(el.dataset.key)); el.classList.toggle("cur", !!mine && el.dataset.key === cur?.key); });
+    };
+    const finish = (key) => { done.add(key); localStorage.setItem(KEY, JSON.stringify([...done])); paintSteps(); };
+    paintSteps();
     tickDue();
     if (mine) bindDue(doc);
-    bindCopy();
+    bindCopy((key) => { finish(key); if (key === "main") stamp(); });
+    document.querySelectorAll("[data-step]").forEach((a) => a.addEventListener("click", () => finish(a.dataset.step)));
     if (mine) document.getElementById("ff").onsubmit = async (ev) => {
       ev.preventDefault();
-      const url = ev.target.forum.value.trim();
-      try { await Store.updateDoc(doc.id, doc.title, { ...doc.data, _forum: url || undefined }); route(); }
+      const link = ev.target.forum.value.trim();
+      try { await Store.updateDoc(doc.id, doc.title, { ...doc.data, _forum: link || undefined }); route(); }
       catch (x) { msg(err(x.message)); }
     };
-    const btns = document.getElementById("btns");
-    if (text) showText(document.getElementById("out"), t.render(doc.data, lawyer), btns);
-    else await showPages(document.getElementById("out"), doc.template, doc.data, lawyer, btns);
-    if (t.forumUrl) btns.insertAdjacentHTML("beforeend", forumBtn(t.forumUrl, "btn ghost"));
-    if (mine) btns.insertAdjacentHTML("beforeend", `<a class="btn ghost" href="#/doc/${doc.id}/edit">${icon("edit")}Изменить</a>`);
-    if (mine || canReview()) btns.insertAdjacentHTML("beforeend", `${doc.case_id ? `<a class="btn ghost" href="#/case/${doc.case_id}">${icon("folder")}Открыть дело</a>` : doc.client_id ? `<a class="btn ghost" href="#/client/${doc.client_id}">${icon("user")}Карточка клиента</a>` : ""}`);
+    // картинки готовятся один раз, при первом скачивании, копировании или просмотре
+    let made = null;
+    const pngs = () => (made ||= Sheet.pngs(doc.template, doc.data, lawyer).catch((x) => { made = null; throw x; }));
+    const sheet = Sheet.create(document.getElementById("paper"), { onOpen: async (i) => openViewer(await pngs(), i), onPage: () => {
+      copyLabels(sheet);
+      const note = document.querySelector('[data-key="png"] .muted');
+      if (note && sheet.count > 1) note.textContent = `Страниц: ${sheet.count}. Копируются по одной, вставляются через Ctrl+V`;
+    } });
+    const get = (b) => busy(b, async () => { await savePngs(await pngs(), t.fileName(doc.data, lawyer)); finish("png"); }, "Скачано");
+    const getBtn = document.getElementById("getpng");
+    if (getBtn) getBtn.onclick = () => get(getBtn);
+    // копируется открытая страница (потом Ctrl+V в Discord, на форум и т.д.)
+    const one = new Map(), pageOf = (i) => (made ? made.then((x) => x[i]) : one.get(i) || one.set(i, Sheet.pngs(doc.template, doc.data, lawyer, i).then((x) => x[0]).catch((x) => { one.delete(i); throw x; })).get(i));
+    document.querySelectorAll("[data-page-copy]").forEach((b) => (b.onclick = () => copyPage(b, sheet, pageOf, { all: () => finish("png") })));
+    await sheet.render(doc.template, doc.data, lawyer);
   }
 
-  // карточка с готовым текстом и кнопкой «Скопировать»
-  const forumBtn = (url, cls = "btn small ghost") => (url ? `<a class="${cls}" href="${e(url)}" target="_blank" rel="noopener">${icon("forum")}Перейти на форум ↗</a>` : "");
-  function textCard(title, text, key, forum) {
-    return `<div class="card text-card"><div class="card-head"><h2>${e(title)}</h2>
-        <span class="row">${forumBtn(forum)}<button type="button" class="btn small" data-copy="${key}">${icon("copy")}Скопировать</button></span></div>
-      <textarea class="bb" id="txt-${key}" readonly rows="${Math.min(40, text.split("\n").length + Math.ceil(text.length / 400) + 1)}">${e(text)}</textarea></div>`;
+  // кнопка на время работы: «Готовлю…», потом итог
+  async function busy(b, act, ok) {
+    const old = b.innerHTML; b.disabled = true; b.textContent = "Готовлю…";
+    try { await act(); b.textContent = ok; } catch (x) { b.textContent = "Не получилось"; msg(err(x.message)); }
+    b.disabled = false; setTimeout(() => (b.innerHTML = old), 1600);
   }
-  function bindCopy() {
-    document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
+  // каждая страница отдельным файлом
+  async function savePngs(pngs, base) {
+    for (let i = 0; i < pngs.length; i++) {
+      HBA.download(await (await fetch(pngs[i])).blob(), `${base}_p${i + 1}.png`);
+      if (i < pngs.length - 1) await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  // ---------- копирование ----------
+  const copyBtn = (attrs, cls = "main-act") => `<button type="button" class="btn copy ${cls}" ${attrs}>${icon("copy")}<span>Скопировать</span></button>`;
+  // у многостраничного документа на кнопке видно, какая страница попадёт в буфер
+  const copyLabels = (sheet) => document.querySelectorAll("#dcopy, [data-page-copy]").forEach((b) => {
+    b.rest = `${icon("copy")}<span>Скопировать${sheet.count > 1 ? ` стр. ${sheet.page + 1}` : ""}</span>`;
+    if (!b.disabled) b.innerHTML = b.rest;
+  });
+  async function copyText(text, ta) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const x = ta || document.body.appendChild(document.createElement("textarea"));
+      if (ta) ta.closest("details")?.setAttribute("open", ""); else x.value = text;
+      x.select(); const ok = document.execCommand("copy"); if (!ta) x.remove();
+      if (!ok) throw new Error("Браузер не дал скопировать текст. Откройте «Показать текст» и скопируйте его вручную.");
+    }
+  }
+  // кнопка копирования: «Готовлю…», затем зелёная с галочкой. Успех показывается, только когда буфер действительно записан
+  async function copyAct(b, work, after) {
+    b.rest = b.innerHTML; b.style.minWidth = `${Math.floor(b.getBoundingClientRect().width)}px`; b.disabled = true;
+    const slow = setTimeout(() => (b.textContent = "Готовлю…"), 150);
+    let ok = true;
+    try { await work(); } catch (x) { ok = false; msg(err(x.message)); }
+    clearTimeout(slow);
+    b.classList.add(ok ? "is-ok" : "is-bad");
+    b.innerHTML = ok ? `${icon("check")}<span>Скопировано</span>` : "<span>Не скопировано</span>";
+    if (ok) {
+      msg("");
+      const step = b.closest(".step");
+      if (step) { step.classList.remove("flash"); void step.offsetWidth; step.classList.add("flash"); }
+      after?.();
+    }
+    setTimeout(() => { b.classList.remove("is-ok", "is-bad"); b.disabled = false; b.innerHTML = b.rest; b.style.minWidth = ""; }, 1900);
+  }
+  // png(i) → картинка страницы; после копирования сама открывается следующая страница
+  function copyPage(b, sheet, png, { same = () => true, all } = {}) {
+    const at = sheet.page;
+    return copyAct(b, async () => {
+      if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error("Этот браузер не умеет копировать картинки. Скачайте документ в PNG.");
+      let made = null; // ошибка подготовки картинки важнее общей ошибки буфера
+      const blob = png(at).then((x) => fetch(x)).then((r) => r.blob()).catch((x) => { made = x; throw x; });
+      try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); }
+      catch { throw made || new Error("Браузер не дал скопировать картинку. Нажмите ещё раз, не переключая вкладку, или скачайте PNG."); }
+    }, () => {
+      if (!same()) return;
+      const n = sheet.count;
+      if (sheet.markCopied(at)) all?.();
+      stamp(n > 1 ? `Страница ${at + 1} из ${n}` : "");
+      if (at < n - 1) setTimeout(() => { if (same() && sheet.page === at) sheet.go(at + 1); }, 1700);
+    });
+  }
+  // на лист справа ложится штамп «Скопировано»
+  function stamp(note = "") {
+    const box = document.querySelector(".sheet");
+    if (!box) return;
+    box.querySelector(".stamp")?.remove();
+    const s = document.createElement("div");
+    s.className = "stamp"; s.setAttribute("role", "status");
+    s.innerHTML = `<div class="stamp-ink"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="95" stroke-width="5"/><circle cx="100" cy="100" r="84" stroke-width="1.5"/><path d="m66 74 24 24 46-50" stroke-width="13" pathLength="1"/></svg><b>Скопировано</b></div>
+      <p>${note ? `${e(note)}. ` : ""}Вставьте через Ctrl+V</p>`;
+    box.appendChild(s);
+    setTimeout(() => s.remove(), 2000);
+  }
+  function bindCopy(after) {
+    document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => {
       const ta = document.getElementById(`txt-${b.dataset.copy}`);
-      try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand("copy"); }
-      const old = b.innerHTML; b.textContent = "Скопировано ✓"; setTimeout(() => (b.innerHTML = old), 1500);
+      return copyAct(b, () => copyText(ta.value, ta), () => after?.(b.dataset.copy));
     }));
-  }
-  // готовый текст (BB-код для форума)
-  function showText(out, text, btns, forum) {
-    out.innerHTML = textCard("Готовый текст", text, "main", forum);
-    if (btns) btns.innerHTML = `<button class="btn" data-copy="main">${icon("copy")}Скопировать текст</button>`;
-    bindCopy();
   }
 
   async function viewEdit(id) {
@@ -993,7 +1177,7 @@
     let i = start, z = 1;
     const v = document.createElement("div");
     v.className = "viewer";
-    v.innerHTML = `<div class="viewer-bar panel">
+    v.innerHTML = `<div class="viewer-bar">
         <button class="btn ghost small" data-a="prev" title="Предыдущая">‹</button><span class="vp"></span>
         <button class="btn ghost small" data-a="next" title="Следующая">›</button>
         <span class="sep"></span>
@@ -1032,45 +1216,6 @@
     sc.addEventListener("wheel", (ev) => { if (ev.ctrlKey) { ev.preventDefault(); zoom(ev.deltaY < 0 ? 1.1 : 0.9); } }, { passive: false });
     document.addEventListener("keydown", key);
     draw();
-  }
-
-  // картинки страниц + кнопки скачивания (каждая страница отдельно и все сразу)
-  async function showPages(out, templateId, values, lawyer, btns) {
-    const t = HBA.templates[templateId];
-    out.innerHTML = `<p class="loading">Генерирую страницы…</p>`;
-    const tmp = document.createElement("div"); $render.appendChild(tmp);
-    let pngs;
-    try { pngs = await HBA.pagesToPng(await HBA.renderPages(templateId, values, lawyer, tmp), templateId); } finally { tmp.remove(); }
-    const base = t.fileName(values, lawyer);
-    const name = (i) => `${base}_p${i + 1}.png`;
-    const one = pngs.length === 1;
-    out.innerHTML = `<div class="pages">${pngs.map((p, i) => `<div class="page panel"><img src="${p}" alt="Страница ${i + 1}" title="Открыть крупно">
-      <span class="row"><button class="btn small" data-png="${i}">${icon("download")}Скачать${one ? "" : ` страницу ${i + 1}`}</button>
-      <button class="btn small ghost" data-cpng="${i}">${icon("copy")}Копировать</button></span><small class="muted">${e(name(i))}</small></div>`).join("")}</div>`;
-    out.querySelectorAll(".page img").forEach((img, i) => (img.onclick = () => openViewer(pngs, i)));
-    const get = async (i) => HBA.download(await (await fetch(pngs[i])).blob(), name(i));
-    if (btns) btns.innerHTML = one
-      ? `<button class="btn" data-png="0">${icon("download")}Скачать картинку</button><button class="btn ghost" data-cpng="0">${icon("copy")}Копировать картинку</button>`
-      : `<button class="btn" id="all">${icon("download")}Скачать все страницы (${pngs.length})</button>
-         ${pngs.map((_, i) => `<button class="btn ghost" data-png="${i}">${icon("download")}Страница ${i + 1}</button>`).join("")}`;
-    document.querySelectorAll("[data-png]").forEach((b) => (b.onclick = () => get(+b.dataset.png)));
-    // копирование картинки в буфер обмена (потом Ctrl+V в Discord, на форум и т.д.)
-    document.querySelectorAll("[data-cpng]").forEach((b) => (b.onclick = async () => {
-      const old = b.innerHTML;
-      try {
-        if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error("no clipboard");
-        const blob = fetch(pngs[+b.dataset.cpng]).then((r) => r.blob());
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        b.textContent = "Скопировано ✓";
-      } catch { b.textContent = "Браузер не дал скопировать, скачайте"; }
-      setTimeout(() => (b.innerHTML = old), 1800);
-    }));
-    const all = document.getElementById("all");
-    if (all) all.onclick = async () => {
-      all.disabled = true;
-      for (let i = 0; i < pngs.length; i++) { await get(i); await new Promise((r) => setTimeout(r, 400)); }
-      all.disabled = false;
-    };
   }
 
   // ---------- администрирование ----------
@@ -1188,7 +1333,7 @@
   async function viewBans() {
     const bans = await Store.listBans();
     shell("bans", "Чёрный список", `<div class="card"><div class="card-head"><h2>Заблокированные</h2><span class="muted">${bans.length}</span></div>
-      <p class="muted" style="margin-top:-6px">Заблокированный не может пользоваться сайтом: ни создавать, ни смотреть документы. Новый аккаунт откроет доступ только после одобрения заявки. Добавить в список можно в разделе <a href="#/admin/users">Пользователи</a>.</p>
+      <p class="muted" style="margin-top:0">Заблокированный не может пользоваться сайтом: ни создавать, ни смотреть документы. Новый аккаунт откроет доступ только после одобрения заявки. Добавить в список можно в разделе <a href="#/admin/users">Пользователи</a>.</p>
       <div id="msg"></div>
       ${bans.length ? `<table><tr><th>Пользователь</th><th>Discord ID</th><th>Причина</th><th>Дата</th><th></th></tr>
       ${bans.map((b) => `<tr><td>${e(b.nick || "—")}</td><td class="muted">${e(b.discord_id || "—")}</td><td>${e(b.reason || "—")}</td>
@@ -1286,7 +1431,7 @@
     const users = await Store.listStaff();
     const opt = (id, sel) => `<option value="${id}" ${sel === id ? "selected" : ""}>${e(groupOf(id).name_ru || groupOf(id).name)}</option>`;
     shell("staff", "Сотрудники", `<div class="card"><div class="card-head"><h2>Сотрудники Коллегии</h2><span class="muted">${users.length}</span></div>
-      <p class="muted" style="margin-top:-6px">Глава может назначать сотрудников адвокатом, старшим адвокатом или заместителем. Остальные группы меняет администратор.</p>
+      <p class="muted" style="margin-top:0">Глава может назначать сотрудников адвокатом, старшим адвокатом или заместителем. Остальные группы меняет администратор.</p>
       <div id="msg"></div>
       <table><tr><th>Логин</th><th>ФИО</th><th>Зарегистрирован</th><th>Группа</th></tr>
       ${users.map((u) => `<tr><td>${e(u.login || u.username || "—")}</td><td>${e(u.full_name || "—")}</td>
@@ -1302,7 +1447,7 @@
 
   function viewBanned() {
     $root.innerHTML = `<div class="auth"><div class="card">
-      <div class="logo"><span class="logo-mark">H</span><b>HBA Docs</b></div>
+      <button type="button" class="btn ghost small ui-theme" data-theme-btn>${themeLabel()}</button><div class="logo">HBA Docs</div>
       <h1>Доступ закрыт</h1><p>Ваш аккаунт в чёрном списке. Если это ошибка, обратитесь к руководству Коллегии адвокатов.</p>
       <button class="btn ghost" id="logout">${icon("logout")}Выйти</button></div></div>`;
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); route(); };
@@ -1310,7 +1455,7 @@
 
   function viewGroups() {
     shell("groups", "Группы", `<div class="card"><div class="card-head"><h2>Группы</h2></div>
-      <p class="muted" style="margin-top:-6px">Чем выше уровень, тем больше доступ. Шаблон, открытый с группы, доступен ей и всем группам выше.</p>
+      <p class="muted" style="margin-top:0">Чем выше уровень, тем больше доступ. Шаблон, открытый с группы, доступен ей и всем группам выше.</p>
       <div id="msg"></div>
       <table><tr><th>Название (англ.)</th><th>Название (рус.)</th><th>Уровень</th><th></th></tr>
       ${groups.map((g) => `<tr><td><input data-name="${e(g.id)}" value="${e(g.name)}" style="width:100%"></td>
@@ -1321,9 +1466,9 @@
       </table></div>
       <div class="card"><h2>Новая группа</h2>
       <form id="ng" class="row" style="align-items:flex-end">
-        <label style="flex:1;margin:0">Название (англ.)<input name="name" required placeholder="Senior Lawyer"></label>
-        <label style="flex:1;margin:0">Название (рус.)<input name="name_ru" placeholder="Старший адвокат"></label>
-        <label style="width:140px;margin:0">Уровень<input name="level" type="number" min="1" max="1000" required placeholder="30"></label>
+        <label style="flex:1 1 200px">Название (англ.)<input name="name" required placeholder="Senior Lawyer"></label>
+        <label style="flex:1 1 200px">Название (рус.)<input name="name_ru" placeholder="Старший адвокат"></label>
+        <label style="width:140px">Уровень<input name="level" type="number" min="1" max="1000" required placeholder="30"></label>
         <button class="btn">${icon("plus")}Добавить</button></form></div>`);
     const reload = async (ok) => { groups = await Store.listGroups(); viewGroups(); if (ok) msg(`<div class="ok">${e(ok)}</div>`); };
     document.querySelectorAll("[data-save]").forEach((b) => (b.onclick = async () => {
@@ -1343,7 +1488,7 @@
 
   function viewAccess() {
     shell("access", "Доступ к шаблонам", `<div class="card"><div class="card-head"><h2>Минимальная группа для шаблона</h2></div>
-      <p class="muted" style="margin-top:-6px">Шаблоном могут пользоваться выбранная группа и все группы с уровнем выше. Проверяется и на сервере.</p>
+      <p class="muted" style="margin-top:0">Шаблоном могут пользоваться выбранная группа и все группы с уровнем выше. Проверяется и на сервере.</p>
       <div id="msg"></div>
       <table><tr><th>Шаблон</th><th>Доступен с группы</th></tr>
       ${Object.values(HBA.templates).map((t) => `<tr><td>${e(t.name)}<br><small class="muted">${e(t.id)}</small></td>
@@ -1355,7 +1500,7 @@
     }));
   }
 
-  const Cases = HBA.casePages({ shell, icon, ask, msg, err, docsTable, bindDocsTable, fmtDate, canUse, canReview, flash: (m) => (flash = m) });
+  const Cases = HBA.casePages({ shell, icon, ask, msg, err, docsTable, bindDocsTable, browser, paper, fmtDate, canUse, canReview, flash: (m) => (flash = m) });
   HBA.fontCss(); // рукописный шрифт для подписи в личном кабинете
   route();
 })();

@@ -2,7 +2,7 @@
 // Готовый документ попадает в дело сам: по номеру договора, а клиент находится по паспорту или ФИО.
 // ui — общие функции интерфейса из app.js.
 HBA.casePages = (ui) => {
-  const { shell, icon, ask, msg, err, docsTable, bindDocsTable, fmtDate, canUse, canReview } = ui;
+  const { shell, icon, ask, msg, err, docsTable, bindDocsTable, browser, paper, fmtDate, canUse, canReview } = ui;
   const e = HBA.escape;
   const view = () => document.getElementById("view");
 
@@ -298,28 +298,30 @@ HBA.casePages = (ui) => {
     const f = document.getElementById("kf");
     f.onsubmit = (ev) => { ev.preventDefault(); run(f.querySelector(".btn"), async () => (location.hash = `#/case/${(await Store.addCase(c.id, readCase(f))).id}`)); };
   }
+  const picks = new Map(); // выбранный документ каждого дела, пока открыт сайт
+  const picked = (id) => { if (!picks.has(id)) picks.set(id, { id: null, tab: "all", q: "" }); return picks.get(id); };
   async function viewCase(id) {
     const { st, row: k, readonly } = await findRow("cases", id);
     if (!k) throw new Error("Дело не найдено");
     const c = st.clients.find((x) => x.id === k.client_id) || {}, docs = st.docs.filter((d) => d.case_id === k.id);
     const contract = docs.find((d) => d.template === "legal_contract" && !d.draft && d.period_to);
     const fact = (label, html) => (html ? `<div><small class="muted">${label}</small><div>${html}</div></div>` : "");
+    const add = readonly ? [] : caseTemplates().filter((t) => canUse(t.id));
+    const list = browser(docs, { all: st.docs, state: picked(k.id), readonly, reload: () => viewCase(id), empty: "В деле пока нет документов." });
     shell("cases", caseName(k), `${readonly ? foreignNote(st, k) : ""}
-      <div class="card"><div class="card-head"><h2>${e(k.number && k.title ? k.title : "О деле")}</h2>${casePill(k)}</div><div id="msg"></div>
+      <div class="card">${k.number && k.title ? `<h2>${e(k.title)}</h2>` : ""}<div id="cmsg"></div>
         <div id="info"><div class="facts">
           ${fact("Клиент", `<a href="#/client/${c.id}">${e(c.full_name || "")}</a>`)}${fact("Паспорт", e(c.passport) + (c.passport_link ? ` <a href="${e(c.passport_link)}" target="_blank" rel="noopener">фото ↗</a>` : ""))}
           ${fact("Телефон", e(c.phone))}${fact("Discord", e(c.discord))}
-          ${contract ? fact("Срок договора", `${e(HBA.toDmy(contract.period_from))} – ${e(HBA.toDmy(contract.period_to))}`) : ""}</div>
+          ${contract ? fact("Договор до", e(HBA.dateShort(contract.period_to))) : ""}</div>
           ${k.note ? `<p class="case-note">${e(k.note)}</p>` : ""}
-          <div class="row" ${readonly ? "hidden" : ""}><button class="btn small ghost" id="edit">${icon("edit")}Изменить</button>
+          <div class="row" ${readonly ? "hidden" : ""}><button class="btn small ghost" id="edit">Изменить</button>
             <button class="btn small ghost" id="toggle">${k.closed_at ? "Открыть снова" : "Закрыть дело"}</button>
             <button class="btn small ghost danger" id="del">Удалить дело</button></div></div>
         <div id="editbox" class="hidden">${caseForm(k)}</div></div>
-      ${caseTemplates().map((t) => { const list = docs.filter((d) => d.template === t.id);
-        return `<div class="card one-kind"><div class="card-head"><h2>${e(t.name)}${list.length ? ` <span class="muted">${list.length}</span>` : ""}</h2>
-          ${!readonly && canUse(t.id) ? `<a class="btn small ghost" href="#/new/${t.id}/case/${k.id}">${icon("plus")}Создать</a>` : ""}</div>${list.length ? docsTable(list, { all: st.docs, readonly }) : `<p class="muted" style="margin:0">Пока нет.</p>`}</div>`; }).join("")}`);
+      ${list.html}`, { side: paper(), pick: true, tools: `${casePill(k)}${add.length ? `<details class="menu right"><summary class="btn small">Добавить документ</summary><div class="menu-list">${add.map((t) => `<a href="#/new/${t.id}/case/${k.id}">${icon("file")}${e(t.name)}</a>`).join("")}</div></details>` : ""}` });
+    list.bind();
     if (readonly) return;
-    bindDocsTable(() => viewCase(id));
     const swap = (edit) => { document.getElementById("info").classList.toggle("hidden", edit); document.getElementById("editbox").classList.toggle("hidden", !edit); };
     document.getElementById("edit").onclick = () => swap(true);
     const f = document.getElementById("kf");
