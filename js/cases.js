@@ -111,14 +111,15 @@ HBA.casePages = (ui) => {
       <select name="case_pick"><option value="${e(pickOf(doc, start))}">Загружаю…</option></select>
       <small class="muted">Данные клиента подставятся в документ. Если не выбирать, готовый документ сам попадёт в дело по номеру договора.</small></label>`;
   // ready — когда загружены подсказки по номеру договора (их обработчики нужны для подстановки)
-  async function bindPick(form, doc, ready) {
+  // kept — выбор из автосохранённой формы: поля уже заполнены, подставлять данные клиента заново нельзя
+  async function bindPick(form, doc, ready, kept = "") {
     const sel = form.case_pick;
     if (!sel) return;
     let st;
     try { [st] = await Promise.all([loadAll(), ready]); }
     catch (x) { sel.innerHTML = `<option value="${e(sel.value)}">Не удалось загрузить список дел</option>`; return; }
     if (!sel.isConnected) return;
-    const want = sel.value;
+    const want = kept || sel.value;
     const clientOf = (k) => st.clients.find((c) => c.id === k.client_id) || {};
     const cases = st.cases.filter((k) => !k.closed_at || `case:${k.id}` === want);
     const opt = (v, text) => `<option value="${v}">${e(text)}</option>`;
@@ -145,7 +146,7 @@ HBA.casePages = (ui) => {
       form.dispatchEvent(new Event("change"));
     };
     sel.onchange = () => fill(false);
-    if (!doc && want !== "auto") fill(true);
+    if (!doc && !kept && want !== "auto") fill(true);
   }
   // после сохранения документа; возвращает предупреждение или пустую строку (сам документ уже сохранён)
   async function afterSave(doc, pick, draft) {

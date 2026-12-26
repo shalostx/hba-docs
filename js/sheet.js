@@ -27,7 +27,7 @@ window.Sheet = (() => {
   // box — контейнер .paper; onOpen(страница) — клик по странице, onPage() — показана другая страница или другой документ
   // закладки страниц стоят сбоку от листа (.pages) и не закрывают текст
   function create(box, { onOpen, onPage } = {}) {
-    let seq = 0, pages = [], at = 0, marked = null;
+    let seq = 0, pages = [], at = 0, marked = null, fresh = true; // fresh — документ показывается впервые и мягко проявляется
     const tabs = box.parentElement.querySelector(".pages"), copied = new Set(); // copied — уже скопированные страницы
     const alive = (my) => my === seq && box.isConnected;
     const fit = () => pages.forEach((w) => { if (box.clientWidth) w.style.zoom = box.clientWidth / +w.dataset.w; });
@@ -73,6 +73,7 @@ window.Sheet = (() => {
         pages = [];
         box.innerHTML = `<div class="paper-text" tabindex="0">${textHtml(t, v, l)}</div>`;
         box.firstChild.scrollTop = old;
+        if (fresh) box.firstChild.classList.add("appear");
         paintTabs(); onPage?.();
       } else {
         const tmp = document.createElement("div"); area.appendChild(tmp);
@@ -86,16 +87,18 @@ window.Sheet = (() => {
           return w;
         });
         tmp.remove();
+        if (fresh) pages.forEach((w) => w.classList.add("appear"));
         box.replaceChildren(...pages);
         fit(); go(at);
       }
+      fresh = false;
       if (marked) mark(marked, false);
     }
     const note = (html) => { seq++; pages = []; box.innerHTML = `<p class="paper-note">${html}</p>`; paintTabs(); };
     // страница скопирована: отметка на закладке; возвращает true, когда скопированы все
     const markCopied = (i) => { copied.add(i); paintTabs(); return copied.size >= pages.length; };
     new ResizeObserver(fit).observe(box);
-    return { render, mark, note, go, markCopied, reset() { at = 0; copied.clear(); }, get page() { return at; }, get count() { return pages.length; } };
+    return { render, mark, note, go, markCopied, reset() { at = 0; copied.clear(); fresh = true; }, get page() { return at; }, get count() { return pages.length; } };
   }
   return { create, pngs };
 })();

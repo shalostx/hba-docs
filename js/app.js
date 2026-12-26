@@ -107,6 +107,7 @@
   let shownHash = null; // адрес показанной вкладки: при переходе на другую страницу открывается сверху
   // side — что показать справа (документ), fit — всё на одном экране, pick — документ выбирают в списке, tools — кнопки рядом с заголовком
   function shell(active, title, body, { side = "", fit = false, pick = fit, tools = "" } = {}) {
+    if (routing !== null && routing !== location.hash) throw STALE;
     const nav = (href, key, text) => `<a href="${href}" class="${active === key ? "active" : ""}" ${active === key ? 'aria-current="page"' : ""}>${text}</a>`;
     const nick = profile.login || profile.username || profile.discord || "user", ok = isApproved();
     const count = appCount ? `<span class="count" title="Заявок ждут решения: ${appCount}">${appCount}</span>` : "";
@@ -136,8 +137,9 @@
             <button type="button" data-theme-btn>${themeLabel()}</button>
             <button type="button" id="logout">${icon("logout")}Выйти</button></div></details>
       </header>
-      <main class="main">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
+      <main class="main ${shownHash !== location.hash ? "enter" : ""}">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
     flash = "";
+    clearTimeout(waitTimer);
     Shots.bind($root); // поля для скриншотов (js/shots.js)
     bindBell();
     if (shownHash !== location.hash) { shownHash = location.hash; window.scrollTo(0, 0); }
@@ -148,7 +150,7 @@
     if (gq) gq.onkeydown = (ev) => { if (ev.key === "Enter" && active !== "home" && gq.value.trim()) { home.q = gq.value; home.tab = "all"; location.hash = "#/docs"; } };
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); Object.assign(home, { id: null, q: "", tab: "all" }); if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
   }
-  const paper = (dock = "") => `<div class="sheet"><div class="pages" role="group" aria-label="Страницы документа"></div><div class="paper" id="paper"><p class="loading">Готовлю документ…</p></div></div><div class="dock" id="dock">${dock}</div>`;
+  const paper = (dock = "") => `<div class="sheet"><div class="pages" role="group" aria-label="Страницы документа"></div><div class="paper" id="paper"><div class="sk-paper" role="status" aria-label="Готовлю документ">${"<i></i>".repeat(9)}</div></div></div><div class="dock" id="dock">${dock}</div>`;
 
   // ---------- колокольчик уведомлений ----------
   // Уведомления считаются по документам (js/deadlines.js); в базе хранится только то, что уже прочитано.
@@ -272,10 +274,42 @@
   }
 
   // ---------- маршрутизация ----------
+  // страницы открываются по одной. Если во время загрузки ушли на другую, прежняя уже не рисуется (см. shell) и не затирает новую
+  const STALE = new Error("страница уже закрыта");
+  let routing = null, again = false;
   async function route() {
-    await openPage();
+    again = true;
+    if (routing !== null) return;
+    while (again) { again = false; routing = location.hash; await openPage().catch((x) => console.error(x)); }
+    routing = null;
     tickDue();
     if (document.getElementById("bell")) loadBell();
+  }
+  // ---------- смена страниц ----------
+  // прежняя страница гаснет, пока идут запросы к базе; если новая ещё не готова, на её месте серые заготовки
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  let leaving = Promise.resolve(), waitTimer = null;
+  const bars = (n, cls = "") => `<div class="sk-list ${cls}">${"<i></i>".repeat(n)}</div>`;
+  function skeleton() {
+    const [page = "new", arg] = (location.hash || "#/").slice(1).split("/").filter(Boolean);
+    const split = ["docs", "doc", "case"].includes(page) || (page === "new" && arg);
+    const body = page === "new" && !arg ? bars(6, "tiles") : bars(page === "new" ? 7 : 5);
+    return `<div class="sk" role="status" aria-label="Загружаю страницу">${split ? `<div class="ui-split"><div><b></b>${body}</div><div class="ui-right"><div class="paper"><div class="sk-paper">${"<i></i>".repeat(9)}</div></div></div></div>` : `<b></b>${body}`}</div>`;
+  }
+  function leave() {
+    const main = $root.querySelector(".app > .main");
+    clearTimeout(waitTimer);
+    if (!main) return;
+    main.classList.add("leaving");
+    // вкладка подсвечивается сразу, не дожидаясь загрузки
+    const link = $root.querySelector(`.nav a[href="${CSS.escape(location.hash || "#/")}"]`);
+    if (link) {
+      $root.querySelectorAll(".nav .active").forEach((a) => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
+      link.classList.add("active"); link.setAttribute("aria-current", "page");
+      link.closest(".menu")?.querySelector("summary").classList.add("active");
+    }
+    leaving = new Promise((r) => setTimeout(r, calm.matches ? 0 : 170));
+    waitTimer = setTimeout(() => { if (main.isConnected) { main.innerHTML = skeleton(); main.classList.remove("leaving", "enter"); window.scrollTo(0, 0); } }, 320);
   }
   async function openPage() {
     const parts = (location.hash || "#/").slice(1).split("/").filter(Boolean);
@@ -283,10 +317,11 @@
     // #/register открывает сразу регистрацию (старые ссылки-приглашения #/invite/... ведут туда же)
     if (!user) return viewLogin(["register", "invite"].includes(parts[0]));
     try {
+      if (!$root.firstElementChild) $root.innerHTML = `<div class="app"><header class="ui-top"><span class="logo">HBA Docs</span></header><main class="main">${skeleton()}</main></div>`;
       if (!profile) { profile = await Store.getProfile(); banned = await Store.isBanned().catch(() => false); }
       if (banned) return viewBanned();
       if (!isApproved()) return await viewProfile();
-      [groups, access, appCount] = await Promise.all([Store.listGroups(), Store.getTemplateAccess(), Store.countApplications().catch(() => 0)]);
+      [groups, access, appCount] = await Promise.all([Store.listGroups(), Store.getTemplateAccess(), Store.countApplications().catch(() => 0), leaving]);
       const [page, arg] = parts;
       if (page === "profile") return await viewProfile();
       if (page === "new" && arg === "prosecutor_complaint" && parts[2] === "request") return await viewComplaintFor(parts[3]);
@@ -311,11 +346,12 @@
       if (page === "docs") return await viewIndex();
       return await viewNew(); // стартовая страница: создание документа
     } catch (x) {
+      if (x === STALE || routing !== location.hash) return;
       if (profile) shell("", "Ошибка", `<div class="card">${err(x.message)}</div>`);
       else $root.innerHTML = `<div class="auth"><div class="card">${err(x.message)}</div></div>`;
     }
   }
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { leave(); route(); });
   // пока заявка на рассмотрении, статус проверяется сам: после решения страница обновится
   async function checkStatus() {
     if (statusOf(profile) !== "pending" || document.hidden) return;
@@ -542,16 +578,10 @@
     top.bind();
   }
 
-  // картинка карточек «Тексты для форума»: при наведении машинка печатает строки, лист едет вверх (css: .typer)
-  const TYPER = `<svg class="typer" viewBox="0 0 104 108" aria-hidden="true">
-    <g class="ty-paper"><rect x="25" y="13" width="54" height="62" rx="4" fill="#fff"/><path d="M33 24h38"/><path pathLength="1" class="ty-line" d="M33 33h32"/><path pathLength="1" class="ty-line" d="M33 42h38"/><path pathLength="1" class="ty-line" d="M33 51h26"/></g>
-    <g fill="#35566c"><rect x="13" y="56" width="78" height="11" rx="5.5"/><rect x="5" y="58" width="10" height="7" rx="3"/><rect x="89" y="58" width="10" height="7" rx="3"/></g>
-    <path fill="#7394ac" d="M21 63h62a5 5 0 0 1 5 4l8 32a6 6 0 0 1-6 7H14a6 6 0 0 1-6-7l8-32a5 5 0 0 1 5-4z"/><rect x="38" y="67" width="28" height="4" rx="2" fill="#35566c"/>
-    <g fill="#f2f7fa">${[[79, 27, 6], [87.5, 24, 6]].map(([y, x, n], r) => Array.from({ length: n }, (_, i) => `<circle class="ty-key" style="animation-delay:${((i * 5 + r * 3) % 7) * 0.09}s" cx="${x + i * (r ? 11.2 : 10)}" cy="${y}" r="3.1"/>`).join("")).join("")}<rect class="ty-key" style="animation-delay:.3s" x="35" y="94.5" width="34" height="5" rx="2.5"/></g></svg>`;
   async function viewNew() {
     const top = await notices();
     const card = (t) => canUse(t.id)
-        ? `<a class="tpl" href="#/new/${t.id}"><b>${e(t.name)}</b><span>${e(t.description)}</span>${t.output === "text" ? TYPER : "<i></i>"}</a>`
+        ? `<a class="tpl" href="#/new/${t.id}"><b>${e(t.name)}</b><span>${e(t.description)}</span>${TplArt.of(t)}</a>`
         : `<div class="tpl locked" title="Нет доступа"><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
     const all = Object.values(HBA.templates);
     shell("new", "Создать документ", `${top.html}<div class="tpl-list">${all.filter((t) => t.output !== "text").map(card).join("")}</div>
@@ -719,7 +749,11 @@
     const draftMode = !doc || !!doc.draft; // черновик можно сохранять, пока документ не готов
     const today = new Date(), month = new Date(); month.setDate(month.getDate() + 31);
     const now = `${p2(today.getHours())}:${p2(today.getMinutes())}`;
-    const def = (f) => doc ? (doc.data[f.name] ?? "") : start && f.name in start ? start[f.name] : (f.default === "today" ? iso(today) : f.default === "month" ? iso(month) : f.default === "now" ? now : (f.default ?? ""));
+    // введённое сохраняется в браузере само (js/formkeep.js); kept — то, что не успели сохранить в прошлый раз
+    const baseOf = (d) => d && t.fields.map((f) => d[f.name] ?? null);
+    const keep = FormKeep.open([profile.id, doc ? `doc${doc.id}` : id, links._request ? `request${links._request}` : pick || ""].filter(Boolean).join("-"), baseOf(doc?.data));
+    const kept = keep.stored;
+    const def = (f) => kept && f.name in kept.v ? kept.v[f.name] : doc ? (doc.data[f.name] ?? "") : start && f.name in start ? start[f.name] : (f.default === "today" ? iso(today) : f.default === "month" ? iso(month) : f.default === "now" ? now : (f.default ?? ""));
     const colHtml = (c) => c.type === "select"
       ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
       : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
@@ -733,7 +767,8 @@
     shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `
       ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
-      <div class="fill"><div class="bar"><i id="filled"></i></div><p class="muted need" id="need" aria-live="polite"></p></div><form id="df" data-tpl="${e(id)}" autocomplete="off"><div class="grid">
+      <div class="fill"><div class="bar"><i id="filled"></i></div><div class="need-row"><p class="muted need" id="need" aria-live="polite"></p><span class="kept" id="kept" hidden></span></div></div>
+      ${kept ? `<div class="restored" id="restored"><span>Вернули то, что вы не успели сохранить: ${e(fmtDateTime(kept.at))}.</span><button type="button" class="btn small ghost" id="refresh-form">${doc ? "Вернуть как было" : "Начать заново"}</button></div>` : ""}<form id="df" data-tpl="${e(id)}" autocomplete="off"><div class="grid">
       ${Cases.pickHtml(t, doc, pick)}
       ${t.fields.map((f) => f.type === "list"
         ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span>${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}<div class="fl-items" data-list="${f.name}"></div>
@@ -754,7 +789,7 @@
       </div><div class="warn" id="notice" style="margin-bottom:16px" hidden></div></form>`,
       { side: paper(`<button class="btn main-act" id="done" form="df" disabled>Готово</button>
         ${draftMode ? `<button type="button" class="btn" id="draft">${doc ? "Сохранить черновик" : "В черновики"}</button>` : ""}
-        ${doc ? `<a class="btn" href="${doc.draft ? "#/docs" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
+        ${doc ? `<a class="btn" id="cancel" href="${doc.draft ? "#/docs" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
     const form = document.getElementById("df");
     // без браузерной истории ввода в полях документов
     const noHistory = () => form.querySelectorAll("input, textarea").forEach((el) => el.setAttribute("autocomplete", "off"));
@@ -835,7 +870,7 @@
         r.querySelector('[data-m="up"]').disabled = i === 0 || r.closest("[data-field]").hidden;
         r.querySelector('[data-m="down"]').disabled = i === all.length - 1 || r.closest("[data-field]").hidden;
       });
-      const start = doc && Array.isArray(doc.data[f.name]) && doc.data[f.name].length ? doc.data[f.name] : [""];
+      const had = def(f), start = Array.isArray(had) && had.length ? had : [""];
       start.forEach((x) => row(x));
       box.addEventListener("click", (ev) => {
         const b = ev.target.closest("[data-m]"); if (!b) return;
@@ -936,7 +971,7 @@
     form.addEventListener("focusin", (ev) => markField(ev.target));
     form.addEventListener("focusout", () => sheet.mark(""));
     form.addEventListener("input", (ev) => { if (ev.target === document.activeElement) markField(ev.target); });
-    const changed = () => { syncAuto(); refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
+    const changed = () => { keep.changed(); syncAuto(); refreshState(); clearTimeout(timer); timer = setTimeout(renderLive, 250); };
     form.addEventListener("change", toggle);
     form.addEventListener("input", changed);
     form.addEventListener("change", changed);
@@ -969,9 +1004,9 @@
       };
       input.addEventListener("input", () => apply(true));
       input.addEventListener("change", () => apply(true));
-      apply(!!start); // форма открыта из другого документа: подставляем данные сразу
+      apply(!!start && !kept); // форма открыта из другого документа: подставляем данные сразу
     });
-    Cases.bindPick(form, doc, Promise.all(lookups));
+    Cases.bindPick(form, doc, Promise.all(lookups), kept?.pick);
 
     const save = async (draft) => {
       const btns = document.querySelectorAll("#dock button");
@@ -988,6 +1023,7 @@
         // готовый документ попадает в дело клиента (js/cases.js)
         const note = await Cases.afterSave({ id: docId, template: t.id, data: v, oldNumber: doc?.data.number }, form.case_pick?.value, draft);
         if (note) flash = { warn: note };
+        if (doc && draft) keep.saved(baseOf(v)); else keep.forget();
         if (!draft) return (location.hash = `#/doc/${docId}`);
         if (!doc) { flash = "Черновик сохранён. Его можно продолжить из списка документов."; return (location.hash = `#/doc/${docId}/edit`); }
         msg(`<div class="ok">Черновик сохранён</div>`);
@@ -1003,6 +1039,16 @@
     };
     const draftBtn = document.getElementById("draft");
     if (draftBtn) draftBtn.onclick = () => save(true);
+    keep.watch(form, () => ({ v: values(), pick: form.case_pick?.value || "" }), (state) => {
+      const el = document.getElementById("kept");
+      if (!el || !form.isConnected) return;
+      el.hidden = !state; el.classList.toggle("fail", state === "fail");
+      el.innerHTML = state === "fail" ? "Не сохраняется: нажмите «В черновики»" : `${icon("check")}${state === "saved" ? "Черновик сохранён" : "Сохранено"}`;
+      el.title = state === "ok" ? "Введённое сохранено в этом браузере. Можно закрыть вкладку и продолжить позже" : "";
+    });
+    const again = document.getElementById("refresh-form"), cancel = document.getElementById("cancel");
+    if (again) again.onclick = () => { keep.forget(); route(); };
+    if (cancel) cancel.onclick = () => keep.forget(); // «Отмена» — осознанный отказ от правки
     toggle();
     syncAuto();
     refreshState();

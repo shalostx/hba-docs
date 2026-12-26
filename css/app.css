@@ -83,7 +83,7 @@ small:not(.doc-page *) { font-size: 13px; }
 
 /* ---------- документ справа ---------- */
 .paper { position: relative; border-radius: 10px; box-shadow: var(--shadow); background: #fff; color: #111; overflow: hidden; min-height: 260px; }
-.paper > .loading, .paper > .paper-note { padding: 32px; color: #4a5b67; margin: 0; }
+.paper > .paper-note { padding: 32px; color: #4a5b67; margin: 0; }
 .paper .live-page { cursor: zoom-in; font-size: 14px; line-height: 1.5; background: #fff; }
 .paper .live-page .doc-page { margin: 0; }
 .paper-text { aspect-ratio: 210 / 280; overflow: auto; padding: 30px 32px; font-size: 14px; line-height: 1.55; }
@@ -129,6 +129,27 @@ small:not(.doc-page *) { font-size: 13px; }
 .step.flash::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--good-fill); transform-origin: right; animation: step-sweep 1.9s ease-out both; }
 @keyframes step-sweep { 0% { transform: scaleX(0); } 24%, 70% { transform: none; opacity: 1; } 100% { opacity: 0; } }
 ::highlight(field) { background: #bfe5ff; color: #08202f; }
+
+/* ---------- смена страниц ---------- */
+.main.enter { animation: page-in 0.42s cubic-bezier(0.3, 0, 0.2, 1) backwards; }
+.main.leaving { opacity: 0; pointer-events: none; transition: opacity 0.17s ease-in-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+.appear { animation: appear 0.35s ease-in-out backwards; }
+@keyframes appear { from { opacity: 0; } }
+/* заготовки: появляются мягко и медленно «дышат» */
+.sk { animation: appear 0.3s ease-in-out backwards; }
+.sk :is(b, i) { display: block; border-radius: 18px; background: var(--fill-2); animation: sk-breathe 1.8s ease-in-out infinite alternate; }
+.sk b { width: min(340px, 70%); height: 38px; margin-bottom: 24px; border-radius: 14px; }
+.sk-list { display: grid; gap: 12px; }
+.sk-list i { height: 62px; }
+.sk-list.tiles { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.sk-list.tiles i { height: 178px; border-radius: 26px; }
+.sk-paper { aspect-ratio: 210 / 262; padding: 12% 10%; display: flex; flex-direction: column; gap: 4.2%; }
+.sk .sk-paper i, .sk-paper i { display: block; height: 10px; border-radius: 5px; background: #dfe7ed; animation: sk-breathe 1.8s ease-in-out infinite alternate; }
+.sk-paper i:first-child { width: 46%; height: 14px; margin: 0 auto 5%; }
+.sk-paper i:nth-child(4n) { width: 72%; }
+.sk-paper i:last-child { width: 38%; }
+@keyframes sk-breathe { from { opacity: 1; } to { opacity: 0.45; } }
 
 /* ---------- элементы ---------- */
 .card, .panel, .tpl { background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); border-radius: 26px; }
@@ -308,11 +329,42 @@ table.log td { font-size: 14px; }
 .tpl i { position: absolute; right: 20px; bottom: -36px; width: 82px; height: 116px; will-change: transform; transform: rotate(6deg); transition: transform 0.8s cubic-bezier(0.45, 0, 0.2, 1); filter: drop-shadow(0 7px 10px rgba(4, 14, 22, 0.24));
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 82 116'%3E%3Crect x='2' y='2' width='78' height='112' rx='7' fill='%23fff'/%3E%3Cg stroke='%23a3b6c4' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M28 17h26' stroke='%236f8ba0'/%3E%3Cpath d='M15 31h52M15 40h52M15 49h44M15 58h52M15 67h36M15 76h52M15 85h48'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 .tpl:is(:hover, :focus-visible) i { transform: translateY(-18px) rotate(3deg); }
-/* печатная машинка у текстов для форума: строки печатаются по очереди, лист поднимается; при уходе курсора всё плавно возвращается */
-.typer { position: absolute; right: 14px; bottom: 14px; width: 92px; height: auto; overflow: visible; filter: drop-shadow(0 6px 9px rgba(4, 14, 22, 0.22)); }
+/* картинки карточек (js/tplart.js). Всё движение плавное и обратимое: при уходе курсора возвращается так же мягко */
+.art { position: absolute; right: 14px; bottom: 14px; width: 92px; height: auto; overflow: visible; filter: drop-shadow(0 6px 9px rgba(4, 14, 22, 0.22)); }
+.art .ln { fill: none; stroke: #a3b6c4; stroke-width: 3; stroke-linecap: round; }
+.art .dk { stroke: #6f8ba0; }
+/* договор: перо идёт по линии подписи, чернила появляются за ним */
+.sg-ink { fill: none; stroke: #1b5f93; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1.03; transition: stroke-dashoffset 0.7s cubic-bezier(0.45, 0, 0.3, 1); }
+.sg-pen { offset-path: path("M31 82c5-15 11-19 10-11s-6 13-3 10 7-13 10-10-4 11 1 9 6-10 9-8-1 9 4 7 7-6 13-8"); offset-rotate: 0deg; offset-anchor: 0 0; transform-origin: 0 0; offset-distance: 0%; transition: offset-distance 0.7s cubic-bezier(0.45, 0, 0.3, 1); }
+/* запрос: клапан поднимается, письмо выходит из конверта; обратно в обратном порядке */
+.ml-flap, .ml-back { transform-origin: 52px 47px; }
+.ml-flap { transition: transform 0.22s 0.72s cubic-bezier(0.2, 0.6, 0.4, 1); }
+.ml-back { transform: scaleY(0); transition: transform 0.22s 0.5s cubic-bezier(0.6, 0, 0.8, 0.4); }
+.ml-letter { transform: translateY(12px); transition: transform 0.6s cubic-bezier(0.45, 0, 0.2, 1); }
+/* жалоба: молоток поднят и дважды ударяет */
+.gv-arm { transform-origin: 98px 63px; transform: rotate(20deg); }
+.gv-ring { opacity: 0; transform-origin: 42px 88px; }
+.bd-swing { transform-origin: 52px -90px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tpl:is(:hover, :focus-visible) .sg-ink { stroke-dashoffset: 0; transition-duration: 1.5s; }
+  .tpl:is(:hover, :focus-visible) .sg-pen { offset-distance: 100%; transition-duration: 1.5s; }
+  .tpl:is(:hover, :focus-visible) .ml-flap { transform: scaleY(0); transition: transform 0.25s cubic-bezier(0.6, 0, 0.8, 0.4); }
+  .tpl:is(:hover, :focus-visible) .ml-back { transform: scaleY(-1); transition: transform 0.28s 0.25s cubic-bezier(0.2, 0.6, 0.4, 1); }
+  .tpl:is(:hover, :focus-visible) .ml-letter { transform: translateY(-33px); transition: transform 0.85s 0.4s cubic-bezier(0.45, 0, 0.2, 1); }
+  .gavel.play .gv-arm { animation: gv-hit 1.8s both; }
+  .gavel.play .gv-ring { animation: gv-ring 1.8s ease-out both; }
+  .badge.play .bd-swing { animation: bd-swing 2.2s ease-in-out both; }
+}
+@keyframes gv-hit {
+  0% { transform: rotate(20deg); animation-timing-function: ease-in-out; } 22% { transform: rotate(34deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
+  36% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); } 52% { transform: rotate(22deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
+  64% { transform: rotate(0deg); animation-timing-function: linear; } 70% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1); } 100% { transform: rotate(20deg); }
+}
+@keyframes gv-ring { 0%, 35% { opacity: 0; transform: scale(0.85); } 38% { opacity: 1; } 52%, 63% { opacity: 0; transform: scale(1.1); } 63.5% { opacity: 0; transform: scale(0.85); } 66% { opacity: 1; } 84%, 100% { opacity: 0; transform: scale(1.1); } }
+@keyframes bd-swing { 0%, 100% { transform: none; } 20% { transform: rotate(4deg); } 45% { transform: rotate(-3deg); } 67% { transform: rotate(1.7deg); } 85% { transform: rotate(-0.7deg); } }
+/* печатная машинка: строки печатаются по очереди, лист поднимается */
 .ty-paper { transform: translateY(27px); transition: transform 0.7s cubic-bezier(0.45, 0, 0.2, 1); }
-.ty-paper path { fill: none; stroke: #6f8ba0; stroke-width: 3; stroke-linecap: round; }
-.ty-paper .ty-line { stroke: #a3b6c4; stroke-dasharray: 1 2; stroke-dashoffset: 1.1; opacity: 0; transition: stroke-dashoffset 0.01s 0.35s, opacity 0.35s; }
+.ty-paper .ty-line { stroke-dasharray: 1 2; stroke-dashoffset: 1.1; opacity: 0; transition: stroke-dashoffset 0.01s 0.35s, opacity 0.35s; }
 .tpl:is(:hover, :focus-visible) .ty-paper { transform: none; transition: transform 1.7s cubic-bezier(0.4, 0.1, 0.6, 0.9); }
 .tpl:is(:hover, :focus-visible) .ty-line { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset 0.5s 0.4s linear, opacity 0.1s 0.4s; }
 .tpl:is(:hover, :focus-visible) .ty-line:nth-of-type(3) { transition-delay: 0.9s; }
@@ -322,6 +374,12 @@ table.log td { font-size: 14px; }
 .tpl.locked { opacity: 0.6; }
 .tpl.locked i { display: none; }
 .need { margin: 8px 0 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* высота постоянная, поля не прыгают */
+.need-row { display: flex; align-items: center; gap: 16px; margin-top: 8px; min-height: 22px; }
+.need-row .need { flex: 1; min-width: 0; margin: 0; }
+.kept { display: inline-flex; align-items: center; gap: 5px; color: var(--good); font-size: 14px; white-space: nowrap; animation: appear 0.4s ease-in-out; }
+.kept .ico { width: 16px; height: 16px; flex-basis: 16px; stroke-width: 2.2; }
+.kept.fail { color: var(--warn); }
+.restored { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: -4px 0 0; padding: 8px 8px 8px 18px; border-radius: 26px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); }
 .field-list { font-size: 13px; color: var(--muted); }
 .fl-label { display: block; margin: 6px 0 8px; font-size: 15px; color: var(--text); }
 .field-list > small { display: block; margin: -4px 0 8px; }
