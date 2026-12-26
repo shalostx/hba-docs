@@ -123,13 +123,12 @@
       <header class="ui-top">
         <a class="logo" href="#/">HBA Docs</a>
         <nav class="nav" aria-label="Разделы">
-          ${ok ? nav("#/", "home", "Документы") + nav("#/cases", "cases", "Дела") + nav("#/clients", "clients", "Клиенты") + nav("#/news", "news", "Новости") : nav("#/profile", "profile", "Личный кабинет")}
+          ${ok ? nav("#/", "new", "Создать") + nav("#/docs", "home", "Документы") + nav("#/cases", "cases", "Дела") + nav("#/clients", "clients", "Клиенты") + nav("#/news", "news", "Новости") : nav("#/profile", "profile", "Личный кабинет")}
           ${manage.length ? `<details class="menu"><summary class="${inManage ? "active" : ""}">Управление${count}</summary><div class="menu-list">${manage.join("")}</div></details>` : ""}
         </nav>
         <span class="ui-gap"></span>
         ${Store.demo ? `<span class="pill demo">Демо-режим</span>` : ""}
         ${ok ? `<div class="search">${icon("search")}<input type="search" id="gq" aria-label="Поиск по документам" placeholder="Номер или клиент" autocomplete="off"></div>
-          <a class="btn" href="#/new">Создать</a>
           <div class="bell" id="bell"><button type="button" class="btn ghost icon bell-btn" id="bell-btn" aria-label="Уведомления" aria-expanded="false">${icon("bell")}<span class="bell-n" id="bell-n" hidden></span></button><div class="bell-panel" id="bell-panel" hidden></div></div>` : ""}
         <details class="menu right"><summary class="avatar" aria-label="Мой аккаунт" title="${e(profile.full_name || nick)}">${e(nick[0].toUpperCase())}</summary>
           <div class="menu-list"><div class="me"><div class="who"><b>${e(profile.full_name || nick)}</b><span class="muted">@${e(nick)}</span>${ok ? groupPill(profile.group_id) : statusPill(statusOf(profile))}</div></div>
@@ -146,7 +145,7 @@
     const nav1 = $root.querySelector(".nav"), cur = nav1.querySelector(".active"); // на телефоне меню прокручивается вбок
     if (cur) nav1.scrollLeft = cur.offsetLeft - nav1.offsetLeft - 60;
     const gq = document.getElementById("gq");
-    if (gq) gq.onkeydown = (ev) => { if (ev.key === "Enter" && active !== "home" && gq.value.trim()) { home.q = gq.value; home.tab = "all"; location.hash = "#/"; } };
+    if (gq) gq.onkeydown = (ev) => { if (ev.key === "Enter" && active !== "home" && gq.value.trim()) { home.q = gq.value; home.tab = "all"; location.hash = "#/docs"; } };
     document.getElementById("logout").onclick = async () => { await Store.signOut(); profile = null; resetBell(); Object.assign(home, { id: null, q: "", tab: "all" }); if (location.hash && location.hash !== "#/") location.hash = "#/"; else route(); };
   }
   const paper = (dock = "") => `<div class="sheet"><div class="pages" role="group" aria-label="Страницы документа"></div><div class="paper" id="paper"><p class="loading">Готовлю документ…</p></div></div><div class="dock" id="dock">${dock}</div>`;
@@ -292,7 +291,7 @@
       if (page === "profile") return await viewProfile();
       if (page === "new" && arg === "prosecutor_complaint" && parts[2] === "request") return await viewComplaintFor(parts[3]);
       // #/new/ШАБЛОН/case/ID и #/new/ШАБЛОН/client/ID — документ сразу для дела или клиента
-      if (page === "new") return arg ? viewForm(arg, null, null, {}, ["case", "client"].includes(parts[2]) ? `${parts[2]}:${parts[3]}` : null) : viewNew();
+      if (page === "new") return arg ? viewForm(arg, null, null, {}, ["case", "client"].includes(parts[2]) ? `${parts[2]}:${parts[3]}` : null) : await viewNew();
       if (page === "clients") return await Cases.viewClients();
       if (page === "client" && arg) return await Cases.viewClient(arg);
       if (page === "cases") return await Cases.viewCases();
@@ -309,7 +308,8 @@
         if (arg === "groups") return viewGroups();
         if (arg === "access") return viewAccess();
       }
-      return await viewIndex();
+      if (page === "docs") return await viewIndex();
+      return await viewNew(); // стартовая страница: создание документа
     } catch (x) {
       if (profile) shell("", "Ошибка", `<div class="card">${err(x.message)}</div>`);
       else $root.innerHTML = `<div class="auth"><div class="card">${err(x.message)}</div></div>`;
@@ -513,15 +513,24 @@
     return { html, bind };
   }
 
+  // вверху «Создать документ» и «Документов»: последнее объявление, пока его не закроют, и напоминание заполнить кабинет
+  async function notices() {
+    const last = (await Store.listNews().catch(() => []))[0], key = `hba-news-seen-${profile.id}`;
+    const html = `${last && last.id > (+localStorage.getItem(key) || 0) ? `<div class="news-banner">${icon(last.kind === "changelog" ? "spark" : "news")}<a href="#/news"><b>${e(last.title)}</b> <span class="muted">${e(last.body.split("\n")[0])}</span></a>
+          <button type="button" class="btn small ghost" id="hide-news">Скрыть</button></div>` : ""}
+      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}`;
+    const bind = () => {
+      const hide = document.getElementById("hide-news");
+      if (hide) hide.onclick = () => { localStorage.setItem(key, last.id); hide.closest(".news-banner").remove(); };
+    };
+    return { html, bind };
+  }
+
   async function viewIndex() {
-    const [docs, news] = await Promise.all([Store.listDocs(), Store.listNews().catch(() => [])]);
-    // последнее объявление видно, пока его не закроют
-    const last = news[0], seen = +localStorage.getItem(`hba-news-seen-${profile.id}`) || 0;
+    const [docs, top] = await Promise.all([Store.listDocs(), notices()]);
     const wait = waiting(docs), list = browser(docs, { state: home, reload: viewIndex, empty: `Пока нет документов. Нажмите «Создать», чтобы сделать первый.` });
     shell("home", wait.length ? "Ждём ответа" : "Документы", `
-      ${last && last.id > seen ? `<div class="news-banner">${icon(last.kind === "changelog" ? "spark" : "news")}<a href="#/news"><b>${e(last.title)}</b> <span class="muted">${e(last.body.split("\n")[0])}</span></a>
-          <button type="button" class="btn small ghost" id="hide-news">Скрыть</button></div>` : ""}
-      ${complete(profile) ? "" : `<div class="warn">Заполните <a href="#/profile">личный кабинет</a> (ФИО, паспорт, телефон): эти данные подставляются в документы.</div>`}
+      ${top.html}
       ${wait.length ? `<div class="waits">${wait.slice(0, 3).map(({ d, due }) => `<a class="wait-card" href="#/doc/${d.id}" data-id="${d.id}">
           <span><b class="t">${e(d.num || shortName(d))}</b><span class="muted t">${e(d.client || "")}</span></span>
           <strong data-due="${+due}" data-big></strong><div class="bar"><i data-bar="${+due}"></i></div>
@@ -530,8 +539,7 @@
     const { filter } = list.bind(), gq = document.getElementById("gq");
     gq.value = home.q;
     gq.oninput = () => { home.q = gq.value; filter(); };
-    const hide = document.getElementById("hide-news");
-    if (hide) hide.onclick = () => { localStorage.setItem(`hba-news-seen-${profile.id}`, last.id); hide.closest(".news-banner").remove(); };
+    top.bind();
   }
 
   // картинка карточек «Тексты для форума»: при наведении машинка печатает строки, лист едет вверх (css: .typer)
@@ -540,14 +548,16 @@
     <g fill="#35566c"><rect x="13" y="56" width="78" height="11" rx="5.5"/><rect x="5" y="58" width="10" height="7" rx="3"/><rect x="89" y="58" width="10" height="7" rx="3"/></g>
     <path fill="#7394ac" d="M21 63h62a5 5 0 0 1 5 4l8 32a6 6 0 0 1-6 7H14a6 6 0 0 1-6-7l8-32a5 5 0 0 1 5-4z"/><rect x="38" y="67" width="28" height="4" rx="2" fill="#35566c"/>
     <g fill="#f2f7fa">${[[79, 27, 6], [87.5, 24, 6]].map(([y, x, n], r) => Array.from({ length: n }, (_, i) => `<circle class="ty-key" style="animation-delay:${((i * 5 + r * 3) % 7) * 0.09}s" cx="${x + i * (r ? 11.2 : 10)}" cy="${y}" r="3.1"/>`).join("")).join("")}<rect class="ty-key" style="animation-delay:.3s" x="35" y="94.5" width="34" height="5" rx="2.5"/></g></svg>`;
-  function viewNew() {
+  async function viewNew() {
+    const top = await notices();
     const card = (t) => canUse(t.id)
         ? `<a class="tpl" href="#/new/${t.id}"><b>${e(t.name)}</b><span>${e(t.description)}</span>${t.output === "text" ? TYPER : "<i></i>"}</a>`
         : `<div class="tpl locked" title="Нет доступа"><b>${e(t.name)}</b><span>Доступно с группы ${e(groupOf(access[t.id]).name)}</span></div>`;
     const all = Object.values(HBA.templates);
-    shell("new", "Создать документ", `<div class="tpl-list">${all.filter((t) => t.output !== "text").map(card).join("")}</div>
+    shell("new", "Создать документ", `${top.html}<div class="tpl-list">${all.filter((t) => t.output !== "text").map(card).join("")}</div>
       <h2 style="margin-top:14px">Тексты для форума</h2><p class="muted" style="margin:-10px 0 0">Заполняете форму и получаете готовый текст для вставки на форум.</p>
       <div class="tpl-list">${all.filter((t) => t.output === "text").map(card).join("")}</div>`);
+    top.bind();
   }
 
   // ---------- личный кабинет ----------
@@ -744,7 +754,7 @@
       </div><div class="warn" id="notice" style="margin-bottom:16px" hidden></div></form>`,
       { side: paper(`<button class="btn main-act" id="done" form="df" disabled>Готово</button>
         ${draftMode ? `<button type="button" class="btn" id="draft">${doc ? "Сохранить черновик" : "В черновики"}</button>` : ""}
-        ${doc ? `<a class="btn" href="${doc.draft ? "#/" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
+        ${doc ? `<a class="btn" href="${doc.draft ? "#/docs" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
     const form = document.getElementById("df");
     // без браузерной истории ввода в полях документов
     const noHistory = () => form.querySelectorAll("input, textarea").forEach((el) => el.setAttribute("autocomplete", "off"));
