@@ -170,7 +170,7 @@ HBA.casePages = (ui) => {
     const run = () => {
       const words = norm(q?.value).split(" ").filter(Boolean);
       let n = 0;
-      view().querySelectorAll("tr[data-s]").forEach((tr) => {
+      view().querySelectorAll("[data-s]").forEach((tr) => {
         const ok = words.every((w) => tr.dataset.s.includes(w)) && (!f || !f.value || tr.dataset.f === f.value);
         tr.hidden = !ok; n += ok;
       });
@@ -196,23 +196,69 @@ HBA.casePages = (ui) => {
   // документы, созданные до появления дел (или после удаления клиента)
   const loose = (docs) => docs.filter((d) => !d.draft && !d.client_id && d.client && hasClient(HBA.templates[d.template]));
 
+  // ---------- карточка справа от списка ----------
+  const panel = `<div class="card side-card" id="side"></div><div class="dock" id="side-dock"></div>`;
+  const shownRow = {}; // что выбрано в списке, пока открыт сайт
+  // на чём остановилось дело: самое срочное из его документов
+  function caseNow(k, docs, all) {
+    if (k.closed_at) return `<span>Закрыто ${e(fmtDate(k.closed_at))}</span>`;
+    const st = docs.map((d) => ({ d, s: Deadlines.requestState(d, all, Date.now()) }));
+    const hot = st.filter((x) => x.s === "over" || x.s === "wait").sort((a, b) => Deadlines.requestDue(a.d) - Deadlines.requestDue(b.d))[0];
+    if (hot) return `<span data-due="${+Deadlines.requestDue(hot.d)}"></span>`;
+    if (st.some((x) => x.s === "complaint")) return `<span>Жалоба подана</span>`;
+    return st.some((x) => x.s === "answered") ? `<span class="good">Ответ получен</span>` : `<span>Открыто</span>`;
+  }
+  const fact = (label, html) => (html ? `<div><small class="muted">${label}</small><div>${html}</div></div>` : "");
+  const photo = (c) => (/^https?:/i.test(c.passport_link || "") ? ` <a href="${e(c.passport_link)}" target="_blank" rel="noopener">фото ↗</a>` : "");
+  function clientPanel(st, c, readonly) {
+    const cases = st.cases.filter((k) => k.client_id === c.id), docs = st.docs.filter((d) => d.client_id === c.id);
+    return [`<h2>${e(c.full_name)}</h2><div class="facts">${fact("Паспорт", c.passport || photo(c) ? e(c.passport || "") + photo(c) : "")}${fact("Телефон", e(c.phone))}${fact("Discord", e(c.discord))}</div>
+      ${c.note ? `<p class="case-note">${e(c.note)}</p>` : ""}
+      <h3>Дела</h3>${cases.length ? cases.map((k) => `<a class="side-row" href="#/case/${k.id}"><b>${e(caseName(k))}</b>${caseNow(k, st.docs.filter((d) => d.case_id === k.id), st.docs)}</a>`).join("") : `<p class="muted">Пока нет дел.</p>`}
+      <h3>Документы</h3>${docs.length ? docs.slice(0, 5).map((d) => `<a class="side-row" href="${ui.docHref(d, readonly)}"><b>${e(ui.shortName(d))}</b>${ui.docStatus(d, st.docs)}</a>`).join("") : `<p class="muted">Пока нет документов.</p>`}
+      ${docs.length > 5 ? `<p class="muted">Ещё ${docs.length - 5} в карточке клиента.</p>` : ""}`,
+      `${!readonly && canUse("legal_contract") ? `<a class="btn main-act" href="#/new/legal_contract/client/${c.id}">Новый договор</a>` : ""}<a class="btn" href="#/client/${c.id}">Открыть карточку</a>`];
+  }
+  function casePanel(st, k, readonly) {
+    const c = st.clients.find((x) => x.id === k.client_id) || {}, docs = st.docs.filter((d) => d.case_id === k.id);
+    return [`<h2>${e(caseName(k))}</h2>${k.number && k.title ? `<p class="case-note">${e(k.title)}</p>` : ""}
+      <div class="facts">${fact("Клиент", `<a href="#/client/${c.id}">${e(c.full_name || "")}</a>`)}${fact("Телефон", e(c.phone))}${fact("Discord", e(c.discord))}</div>
+      <h3>История</h3>${docs.length ? `<div class="story">${ui.history(docs, st.docs, k, { links: true, readonly })}</div>` : `<p class="muted">В деле пока нет документов.</p>`}`,
+      `<a class="btn main-act" href="#/case/${k.id}">Открыть дело</a><a class="btn" href="#/client/${c.id}">Клиент</a>`];
+  }
+  // на широком экране строка открывает карточку справа, двойное нажатие или узкий экран — отдельную страницу
+  function bindPanel(kind, rows, draw) {
+    const box = document.getElementById("side"), dock = document.getElementById("side-dock"), links = [...view().querySelectorAll("[data-pick]")];
+    const select = (id) => {
+      const x = rows.find((r) => r.id === +id);
+      if (!x) { box.innerHTML = `<p class="muted">Здесь появится выбранная запись.</p>`; return; }
+      shownRow[kind] = x.id;
+      links.forEach((a) => { const on = ui.wide.matches && +a.dataset.pick === x.id; a.classList.toggle("sel", on); a.toggleAttribute("aria-current", on); });
+      [box.innerHTML, dock.innerHTML] = draw(x);
+      ui.tickDue();
+    };
+    links.forEach((a) => {
+      a.onclick = (ev) => { if (!ui.wide.matches || ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); select(a.dataset.pick); };
+      a.ondblclick = () => { if (ui.wide.matches) location.hash = a.getAttribute("href"); };
+    });
+    const open = kind === "case" ? rows.find((k) => !k.closed_at) : null;
+    select(rows.some((r) => r.id === shownRow[kind]) ? shownRow[kind] : (open || rows[0])?.id);
+  }
+
   // ---------- список клиентов ----------
   async function viewClients() {
     const st = await loadScope(), team = scope !== "mine", old = team ? [] : loose(st.docs);
     shell("clients", "Клиенты", `
       ${old.length ? `<div class="card"><div class="card-head"><h2>Документы без клиента: ${old.length}</h2><button class="btn small" id="sort">Разнести по делам</button></div>
         <p class="muted" style="margin:0">Сайт найдёт или создаст клиентов по паспорту и ФИО, а дела по номеру договора. Сами документы не изменятся.</p></div>` : ""}
-      <div class="card"><div class="card-head"><h2>База клиентов</h2><span class="row">${st.clients.length ? search("ФИО, паспорт, телефон…") : ""}${scopeSelect(st)}
-        ${team ? "" : `<a class="btn small" href="#/client/new">${icon("plus")}Добавить</a>`}</span></div><div id="msg"></div>
-      ${st.clients.length ? `<div class="table-scroll"><table class="cases"><tr><th>Клиент</th>${team ? "<th>Адвокат</th>" : ""}<th>Паспорт</th><th>Телефон</th><th>Дела</th><th>Документы</th><th>Последний документ</th></tr>
-        ${st.clients.map((c) => {
-          const cases = st.cases.filter((k) => k.client_id === c.id), open = cases.filter((k) => !k.closed_at).length, docs = st.docs.filter((d) => d.client_id === c.id);
-          return `<tr data-s="${e(norm([c.full_name, c.passport, c.phone, c.discord, c.note, team ? ownerName(st, c.user_id) : "", ...cases.map(caseFull)].join(" ")))}">
-            <td><a href="#/client/${c.id}">${e(c.full_name)}</a></td>${team ? `<td class="muted">${e(ownerName(st, c.user_id))}</td>` : ""}<td>${e(c.passport || "—")}</td><td class="nowrap">${e(c.phone || "—")}</td>
-            <td class="muted">${cases.length ? `${cases.length}${open ? `, открыто ${open}` : ""}` : "—"}</td><td class="muted">${docs.length || "—"}</td>
-            <td class="muted">${docs[0] ? e(fmtDate(docs[0].created_at)) : "—"}</td></tr>`; }).join("")}
-        </table></div><p class="muted hidden" id="cnone">Ничего не найдено.</p>`
-        : team ? `<p class="muted">Пока нет клиентов.</p>` : `<p class="muted">Пока нет клиентов. Клиент появится сам, когда вы создадите для него договор, или добавьте его вручную.</p>`}</div>`);
+      <div class="row list-tools">${st.clients.length ? search("ФИО, паспорт, телефон…") : ""}${scopeSelect(st)}</div><div id="msg"></div>
+      ${st.clients.length ? `<div class="docs-list pickers">${st.clients.map((c) => {
+          const cases = st.cases.filter((k) => k.client_id === c.id), open = cases.filter((k) => !k.closed_at).length;
+          return `<a href="#/client/${c.id}" data-pick="${c.id}" data-s="${e(norm([c.full_name, c.passport, c.phone, c.discord, c.note, team ? ownerName(st, c.user_id) : "", ...cases.map(caseFull)].join(" ")))}">
+            <b>${e(c.full_name)}</b><span class="muted">${e(team ? ownerName(st, c.user_id) : c.phone || c.passport || "")}</span><span class="${open ? "good" : ""}">${open ? (open > 1 ? `Открытых дел: ${open}` : "Дело открыто") : cases.length ? "Дела закрыты" : "Без дел"}</span></a>`; }).join("")}
+        <p class="muted hidden" id="cnone">Ничего не найдено.</p></div>`
+        : `<div class="docs-list"><p class="muted">${team ? "Пока нет клиентов." : "Пока нет клиентов. Клиент появится сам, когда вы создадите для него договор, или добавьте его вручную."}</p></div>`}`, { side: panel, fit: true, sideLabel: "Клиент", tools: team ? "" : `<a class="btn small" href="#/client/new">${icon("plus")}Добавить</a>` });
+    bindPanel("client", st.clients, (c) => clientPanel(st, c, team));
     bindRows(); bindScope(viewClients);
     const sort = document.getElementById("sort");
     if (sort) sort.onclick = () => run(sort, async () => {
@@ -275,9 +321,15 @@ HBA.casePages = (ui) => {
   // ---------- список дел ----------
   async function viewCases() {
     const st = await loadScope(), team = scope !== "mine";
-    shell("cases", "Дела", `<div class="card"><div class="card-head"><h2>${team ? "Дела адвокатов" : "Мои дела"}</h2><span class="row">${st.cases.length ? `${search("Клиент, номер договора…")}
-        <select id="cf"><option value="open">Открытые</option><option value="closed">Закрытые</option><option value="">Все</option></select>` : ""}${scopeSelect(st)}</span></div><div id="msg"></div>
-      ${st.cases.length ? casesTable(st, st.cases, { team }) : team ? `<p class="muted">Пока нет дел.</p>` : `<p class="muted">Пока нет дел. Дело появится само, когда вы создадите договор. Ещё его можно завести в карточке <a href="#/clients">клиента</a>.</p>`}</div>`);
+    shell("cases", "Дела", `<div class="row list-tools">${st.cases.length ? `${search("Клиент, номер договора…")}
+        <select id="cf" aria-label="Какие дела показать"><option value="open">Открытые</option><option value="closed">Закрытые</option><option value="">Все</option></select>` : ""}${scopeSelect(st)}</div><div id="msg"></div>
+      ${st.cases.length ? `<div class="docs-list pickers">${st.cases.map((k) => {
+          const c = st.clients.find((x) => x.id === k.client_id) || {}, docs = st.docs.filter((d) => d.case_id === k.id), now = caseNow(k, docs, st.docs);
+          return `<a href="#/case/${k.id}" data-pick="${k.id}" data-f="${k.closed_at ? "closed" : "open"}" data-s="${e(norm([caseFull(k), k.note, c.full_name, c.passport, team ? ownerName(st, k.user_id) : "", ...docs.map((d) => d.title)].join(" ")))}">
+            <span class="two"><b>${e(caseName(k))}</b>${k.number && k.title ? `<small class="muted">${e(k.title)}</small>` : ""}</span><span class="muted">${e(c.full_name || "")}${team ? `, ${e(ownerName(st, k.user_id))}` : ""}</span>${now}</a>`; }).join("")}
+        <p class="muted hidden" id="cnone">Ничего не найдено.</p></div>`
+        : `<div class="docs-list"><p class="muted">${team ? "Пока нет дел." : `Пока нет дел. Дело появится само, когда вы создадите договор. Ещё его можно завести в карточке <a href="#/clients">клиента</a>.`}</p></div>`}`, { side: panel, fit: true, sideLabel: "Дело" });
+    bindPanel("case", st.cases, (k) => casePanel(st, k, team));
     bindRows(); bindScope(viewCases);
   }
 
@@ -306,9 +358,8 @@ HBA.casePages = (ui) => {
     if (!k) throw new Error("Дело не найдено");
     const c = st.clients.find((x) => x.id === k.client_id) || {}, docs = st.docs.filter((d) => d.case_id === k.id);
     const contract = docs.find((d) => d.template === "legal_contract" && !d.draft && d.period_to);
-    const fact = (label, html) => (html ? `<div><small class="muted">${label}</small><div>${html}</div></div>` : "");
     const add = readonly ? [] : caseTemplates().filter((t) => canUse(t.id));
-    const list = browser(docs, { all: st.docs, state: picked(k.id), readonly, reload: () => viewCase(id), empty: "В деле пока нет документов." });
+    const list = browser(docs, { all: st.docs, state: picked(k.id), readonly, reload: () => viewCase(id), story: k, empty: "В деле пока нет документов." });
     shell("cases", caseName(k), `${readonly ? foreignNote(st, k) : ""}
       <div class="card">${k.number && k.title ? `<h2>${e(k.title)}</h2>` : ""}<div id="cmsg"></div>
         <div id="info"><div class="facts">

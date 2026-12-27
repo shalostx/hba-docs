@@ -280,7 +280,7 @@ table.users { table-layout: fixed; min-width: 960px; } /* ширина коло�
 table.users th:nth-child(1) { width: 15%; }
 table.users th:nth-child(2) { width: 16%; }
 table.users th:nth-child(3) { width: 150px; }
-table.users th:nth-child(5) { width: 340px; }
+table.users th:nth-child(5) { width: 270px; }
 table.users td { overflow-wrap: anywhere; }
 table.cases { min-width: 640px; }
 table.log td { font-size: 14px; }
@@ -305,7 +305,7 @@ table.log td { font-size: 14px; }
 .wait-card:has(.over) .bar i { background: var(--bad); }
 .wait-card:has(.over) .until { color: var(--bad); }
 .docs-list { border-radius: 26px; padding: 8px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); }
-.docs-list > a { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 176px; gap: 16px; align-items: center; min-height: 54px; padding: 6px 16px; border-radius: 18px; text-decoration: none; }
+.docs-list > a { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 204px; gap: 16px; align-items: center; min-height: 54px; padding: 6px 16px; border-radius: 18px; text-decoration: none; }
 .docs-list > a + a { margin-top: 4px; }
 .docs-list > a:hover { background: var(--fill); }
 .docs-list > a.sel { background: var(--fill-2); }
@@ -431,7 +431,7 @@ canvas#pad { width: 100%; max-width: 600px; border-radius: 20px; touch-action: n
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .auth .card { width: 100%; max-width: 430px; padding: 34px; }
 .auth h1 { margin: 22px 0 8px; }
-.auth p { color: var(--muted); margin: 0 0 20px; }
+.auth .card p { color: var(--muted); margin: 0 0 20px; }
 .auth .btn { width: 100%; }
 .auth form { display: grid; gap: 12px; }
 .auth-tabs { margin-bottom: 16px; }
@@ -528,6 +528,83 @@ label .shot-add { right: -8px; }
 .shot-err, .shot-note { flex-basis: 100%; font-size: 13px; }
 .shot-err { color: var(--bad); }
 
+/* ---------- форма по разделам ---------- */
+#df > label { margin-bottom: 26px; }
+.form-sec { margin-bottom: 26px; }
+.form-sec > h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px 4px; font-size: 18px; }
+.form-sec > h2 .ico { color: var(--good); stroke-width: 2.6; opacity: 0; transform: scale(0.5); transition: opacity 0.25s, transform 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+.form-sec.full > h2 .ico { opacity: 1; transform: none; }
+.form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+.form-grid > * { grid-column: span 2; }
+.form-grid > .half { grid-column: span 1; }
+.form-grid > :is(.wide, .field-list) { grid-column: 1 / -1; }
+.form-grid > .row-start { grid-column: 1 / span 2; }
+.need .link { color: var(--text); text-decoration-color: var(--edge); }
+
+/* ---------- история дела ---------- */
+.next-title { margin: 6px 0 -6px 4px; font-size: 18px; }
+.story > h2 { margin: 12px 16px 8px; font-size: 18px; }
+.hs, .docs-list.story > a.hs { position: relative; display: grid; grid-template-columns: 46px 14px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 62px; margin: 0; padding: 8px 16px; border-radius: 18px; text-decoration: none; }
+.hs { --tone: var(--muted); }
+.hs time { text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.hs time small { display: block; color: var(--muted); }
+.docs-list.story > a.hs > * { overflow: visible; }
+.docs-list.story > a.hs > .hs-text { text-align: left; color: inherit; }
+.hs .hs-text { display: flex; flex-direction: column; min-width: 0; text-align: left; color: inherit; }
+.hs .hs-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs .hs-text .muted { font-size: 14px; }
+.hs-dot { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--tone); }
+.hs { --pad: 16px; --gap: 14px; }
+.hs::before { content: ""; position: absolute; left: calc(var(--pad) + 46px + var(--gap) + 6px); top: 0; bottom: 0; width: 2px; background: var(--muted); opacity: 0.35; } /* линия времени */
+:is(h2 + .hs, .hs:first-child)::before { top: 50%; }
+:is(.hs:has(+ #nothing), .hs:last-child)::before { bottom: auto; height: 31px; }
+:is(h2 + .hs:has(+ #nothing), .hs:only-child)::before { display: none; }
+.hs.doc { --tone: var(--accent); }
+.hs.good { --tone: var(--good); } .hs.good b { color: var(--good); }
+.hs.bad { --tone: var(--bad); } .hs.bad b { color: var(--bad); }
+.hs:is(.wait, .draft) .hs-dot { background: var(--solid); box-shadow: inset 0 0 0 2.5px var(--warn); }
+.hs.wait b { color: var(--warn); }
+.hs-end { font-size: 14px; color: var(--warn); white-space: nowrap; }
+
+/* ---------- карточка справа от списка ---------- */
+.docs-list.pickers { min-height: 0 !important; }
+.list-tools { min-height: 48px; }
+.list-tools:empty { display: none; }
+.list-tools .search { flex: 1 1 220px; }
+.list-tools .search input { width: 100%; }
+.list-tools .pick-box > *, .list-tools .search input { min-height: 48px; border-radius: 24px; }
+.two { display: flex; flex-direction: column; }
+.two > * { overflow: hidden; text-overflow: ellipsis; }
+.side-card { max-height: calc(100vh - 176px); overflow-y: auto; scrollbar-width: thin; }
+.side-card h2 { font-size: 24px; letter-spacing: -0.02em; }
+.side-card h3 { margin: 18px 0 4px; font-size: 15px; color: var(--muted); font-weight: 400; }
+.side-card > p { margin: 6px 0; }
+.side-card .hs { --pad: 0px; padding: 6px 0; }
+.side-row { display: flex; justify-content: space-between; gap: 14px; margin: 0 -12px; padding: 10px 12px; border-radius: 14px; text-decoration: none; }
+.side-row:hover { background: var(--fill-2); }
+.side-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-row > :last-child { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.side-row > :last-child:is(.over, .danger) { color: var(--bad); }
+.side-row > :last-child.good { color: var(--good); }
+.side-row > :last-child.draft { color: var(--warn); }
+
+/* ---------- меню строки в «Пользователях» ---------- */
+.actions .row-more { display: inline-block; width: 42px; vertical-align: middle; text-align: left; }
+.actions .row-more .btn.icon { width: 42px; min-height: 42px; }
+.actions .row-more .menu-list { position: fixed; bottom: auto; left: auto; }
+
+/* ---------- вход: документ заполняется сам (js/logindoc.js) ---------- */
+.auth-doc { display: none; }
+.auth-doc .paper { width: 100%; min-height: 0; aspect-ratio: 210 / 280.4; }
+.auth-doc .live-page { cursor: default; }
+.auth-doc .unsigned .script { visibility: hidden; }
+.auth-doc .signing .script { animation: sign-write 1.5s 0.2s cubic-bezier(0.45, 0, 0.3, 1) both; }
+@keyframes sign-write { from { clip-path: inset(-20% 100% -20% -5%); } to { clip-path: inset(-20% -10% -20% -5%); } }
+@media (min-width: 1061px) {
+  .auth:has(.auth-doc) { grid-template-columns: min(46vw, 620px) 430px; justify-content: center; gap: 72px; }
+  .auth-doc { display: block; justify-self: end; width: min(100%, calc((100vh - 72px) * 0.749)); }
+}
+
 /* ---------- узкие экраны ---------- */
 @media (max-width: 1240px) { .ui-top .search { display: none; } }
 @media (max-width: 1060px) {
@@ -539,6 +616,9 @@ label .shot-add { right: -8px; }
   .ui-right { position: relative; top: 0; width: 100%; max-width: 620px; margin: 0 auto; }
   .pages { position: static; flex-direction: row; justify-content: center; margin-bottom: 10px; }
   .pages button { width: 44px; border-radius: 13px; }
+  .ui-split.doc-first .ui-left { display: contents; } /* сначала документ и «Скопировать», потом шаги */
+  .ui-split.doc-first .ui-head { order: -2; margin-bottom: 0; }
+  .ui-split.doc-first .ui-right { order: -1; }
   .ui-split.pick .ui-right { display: none; } /* в списке документ открывается отдельной страницей */
 }
 @media (max-width: 640px) {
@@ -549,6 +629,11 @@ label .shot-add { right: -8px; }
   .ui-top { gap: 8px; }
   .ui-head h1, .auth h1 { font-size: 27px; }
   .grid, .fl-row.fl-card { grid-template-columns: minmax(0, 1fr); }
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs, .docs-list.story > a.hs { --pad: 10px; --gap: 10px; padding: 8px 10px; gap: 10px; }
+  .dock .btn:not(.icon) { flex-grow: 1; }
+  .docs-list.story > a.hs > * { grid-column: auto; grid-row: auto; }
+  .hs > .btn, .hs > .hs-end { grid-column: 3; justify-self: start; }
   .fl-row.fl-card { grid-template-columns: 1fr auto; }
   .fl-card label { grid-column: 1 / -1; }
   .card { padding: 18px 16px; }

@@ -116,7 +116,7 @@
   // ---------- каркас ----------
   let shownHash = null; // адрес показанной вкладки: при переходе на другую страницу открывается сверху
   // side — что показать справа (документ), fit — всё на одном экране, pick — документ выбирают в списке, tools — кнопки рядом с заголовком
-  function shell(active, title, body, { side = "", fit = false, pick = fit, tools = "" } = {}) {
+  function shell(active, title, body, { side = "", fit = false, pick = fit, tools = "", docFirst = false, sideLabel = "Документ" } = {}) {
     if (routing !== null && routing !== location.hash) throw STALE;
     const nav = (href, key, text) => `<a href="${href}" class="${active === key ? "active" : ""}" ${active === key ? 'aria-current="page"' : ""}>${text}</a>`;
     const nick = profile.login || profile.username || profile.discord || "user", ok = isApproved();
@@ -149,7 +149,7 @@
             <button type="button" data-motion-btn>${motionLabel()}</button>
             <button type="button" id="logout">${icon("logout")}Выйти</button></div></details>
       </header>
-      <main class="main">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="Документ">${side}</aside></div>` : head + view}</main></div>`;
+      <main class="main">${side ? `<div class="ui-split ${fit ? "fit" : ""} ${pick ? "pick" : ""} ${docFirst ? "doc-first" : ""}"><div class="ui-left">${head}${view}</div><aside class="ui-right" aria-label="${sideLabel}">${side}</aside></div>` : head + view}</main></div>`;
     flash = "";
     Shots.bind($root); // поля для скриншотов (js/shots.js)
     bindBell();
@@ -268,8 +268,8 @@
         ${url ? `<a class="btn small ghost" href="${e(url)}" target="_blank" rel="noopener">Открыть ответ ↗</a>` : ""}
         ${mine ? `<button type="button" class="link danger" id="unanswer">Снять отметку</button>` : ""}</div><div id="dmsg"></div></div>`;
     }
-    const complaint = c ? `<a class="btn" href="#/doc/${c.id}${c.draft ? "/edit" : ""}">${icon("file")}${c.draft ? "Продолжить жалобу" : "Открыть жалобу"}</a>`
-      : canUse("prosecutor_complaint") ? `<a class="btn" data-over href="#/new/prosecutor_complaint/request/${doc.id}" hidden>${icon("file")}Создать жалобу</a>` : "";
+    const complaint = c ? `<a class="btn ghost" href="#/doc/${c.id}${c.draft ? "/edit" : ""}">${icon("file")}${c.draft ? "Продолжить жалобу" : "Открыть жалобу"}</a>`
+      : canUse("prosecutor_complaint") ? `<a class="btn ghost" data-over href="#/new/prosecutor_complaint/request/${doc.id}" hidden>${icon("file")}Создать жалобу</a>` : "";
     return `<div class="card due-card" data-duebox><div class="card-head"><h2>${icon("clock")}<span data-wait>До конца срока ответа:</span><span data-over hidden>Срок ответа истёк, просрочка:</span></h2><span class="muted">${e(until)}</span></div>
       <div class="row due-row"><span class="due-clock" data-due="${+due}" data-clock></span>${mine ? complaint : ""}</div>
       ${mine ? `<form id="af" autocomplete="off"><input name="url" data-shot type="url" pattern="https?://.+" title="Ссылка начинается с https://" placeholder="Ссылка на ответ (скриншот, пост, альбом)" required>
@@ -307,9 +307,9 @@
   const navLink = () => $root.querySelector(`.nav a[href="${CSS.escape(location.hash || "#/")}"]`);
   function skeleton() {
     const [page = "new", arg] = (location.hash || "#/").slice(1).split("/").filter(Boolean);
-    const split = ["docs", "doc", "case"].includes(page) || (page === "new" && arg), tiles = page === "new" && !arg;
+    const split = ["docs", "doc", "case", "cases", "clients"].includes(page) || (page === "new" && arg), tiles = page === "new" && !arg;
     // заголовок раздела известен заранее, поэтому он сразу настоящий и не мигает
-    const name = tiles ? "Создать документ" : page === "docs" ? "" : [...(navLink()?.childNodes || [])].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
+    const name = tiles ? "Создать документ" : [...(navLink()?.childNodes || [])].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
     const head = `<div class="ui-head">${name ? `<h1>${e(name)}</h1>` : "<b></b>"}</div>`;
     const body = tiles ? bars(6, "tiles") : split ? bars(page === "new" ? 7 : 5) : `<div class="card"><b></b>${bars(5, "rows")}</div>`;
     return `<div class="sk" role="status" aria-label="Загружаю страницу">${split ? `<div class="ui-split"><div>${head}${body}</div><div class="ui-right"><div class="paper"><div class="sk-paper">${"<i></i>".repeat(9)}</div></div></div></div>` : head + body}</div>`;
@@ -425,7 +425,7 @@
 
   // ---------- вход и регистрация (логин и пароль; после регистрации нужна одобренная заявка) ----------
   function viewLogin(reg) {
-    $root.innerHTML = `<div class="auth"><div class="card">
+    $root.innerHTML = `<div class="auth"><div class="auth-doc" aria-hidden="true"><div class="paper" id="demo-doc"></div></div><div class="card">
       <button type="button" class="btn ghost small ui-theme" data-theme-btn>${themeLabel()}</button><div class="logo">HBA Docs</div>
       <h1>${reg ? "Регистрация" : "Добро пожаловать"}</h1>
       <p>${reg ? "Создайте аккаунт, заполните личный кабинет и отправьте заявку." : "Генерация документов по шаблонам. Войдите по логину и паролю."}</p>
@@ -457,6 +457,7 @@
       try { await act(); profile = null; if (/^#\/(invite|register)/.test(location.hash)) location.hash = "#/"; else route(); }
       catch (x) { btn.disabled = false; msg(err(x.message)); }
     });
+    LoginDoc.play(document.getElementById("demo-doc"));
     const fin = document.getElementById("fin"), fup = document.getElementById("fup");
     run(fin, () => Store.signIn(fin.login.value, fin.password.value));
     run(fup, () => {
@@ -521,17 +522,43 @@
     .map((d) => ({ d, due: Deadlines.requestDue(d) })).filter((x) => Date.now() - x.due < 7 * 864e5).sort((a, b) => a.due - b.due);
 
   // state: { id, tab, q }; docs — показанные документы, all — все, по ним считаются сроки
-  function browser(docs, { all = docs, state, readonly = false, empty = "", reload }) {
+  // дело как история: что и когда произошло, снизу последнее. rows(doc) → событие документа и его исход
+  function history(docs, all, k, { links = false, readonly = false } = {}) {
+    const now = Date.now(), list = [], at = (d) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(d.date || "") ? `${d.date}T${/^\d{2}:\d{2}$/.test(d.time || "") ? d.time : "00:00"}` : d.created_at);
+    const put = (when, tone, title, note, o = {}) => list.push({ when: +when, n: list.length, tone, title, note, ...o });
+    docs.forEach((d) => {
+      const href = docHref(d, readonly);
+      if (d.draft) return put(new Date(d.created_at), "draft", shortName(d), "Черновик", { d, href });
+      const st = Deadlines.requestState(d, all, now), due = Deadlines.requestDue(d);
+      put(at(d), "doc", shortName(d), d.template === "legal_contract" ? "Договор заключён" : d.template === "lawyer_request" ? "Запрос отправлен" : d.template === "prosecutor_complaint" ? "Жалоба подана" : HBA.templates[d.template]?.name || "", { d, href, day: d.template !== "lawyer_request" });
+      if (st === "answered") put(new Date(d.answer.at || due), "good", "Ответ получен", `На запрос ${d.num || ""}`, { of: d });
+      if (st === "over" || st === "complaint") put(due, "bad", "Ответа нет, срок истёк", `По запросу ${d.num || ""}`, { of: d,
+        act: st === "over" && !readonly && !links && canUse("prosecutor_complaint") ? `<a class="btn small ghost" href="#/new/prosecutor_complaint/request/${d.id}">Создать жалобу</a>` : "" });
+      if (st === "wait") put(due, "wait", "Ждём ответа", `На запрос ${d.num || ""}`, { of: d, until: true });
+      const c = Deadlines.contractEnding(d, all, now);
+      if (c) put(new Date(`${d.period_to}T23:59`), c.days < 0 ? "bad" : "wait", c.days < 0 ? "Договор закончился" : "Договор заканчивается", `Действует по ${HBA.dateShort(d.period_to)}`, { of: d, day: true });
+    });
+    if (k.closed_at) put(new Date(k.closed_at), "good", "Дело закрыто", "");
+    list.sort((a, b) => a.when - b.when || a.n - b.n);
+    const time = (x) => { const d = new Date(x.when); return `<time>${p2(d.getDate())}.${p2(d.getMonth() + 1)}${x.day ? "" : `<small>${p2(d.getHours())}:${p2(d.getMinutes())}</small>`}</time>`; };
+    return list.map((x) => {
+      const body = `${time(x)}<span class="hs-dot"></span><span class="hs-text"><b>${e(x.title)}</b><span class="muted">${e(x.note)}</span></span>${x.act || (x.until ? `<span class="hs-end" data-due="${x.when}"></span>` : "")}`;
+      return x.d && !links ? `<a class="hs ${x.tone}" href="${x.href}" data-id="${x.d.id}" data-q="${e(haystack(x.d))}">${body}</a>` : `<div class="hs ${x.tone}">${body}</div>`;
+    }).join("");
+  }
+
+  function browser(docs, { all = docs, state, readonly = false, empty = "", reload, story = null }) {
     const kinds = Object.keys(KINDS).concat(Object.keys(HBA.templates).filter((k) => !KINDS[k])).filter((k) => docs.some((d) => d.template === k));
     const tabs = [["all", "Все"], ...kinds.map((k) => [k, KINDS[k] || HBA.templates[k].name]), ...(docs.some((d) => d.draft) ? [["draft", "Черновики"]] : [])];
     if (!tabs.some(([k]) => k === state.tab)) state.tab = "all";
     docs.forEach((d) => (d.dueState = Deadlines.requestState(d, all, Date.now())));
     const html = !docs.length ? `<div class="docs-list"><p class="muted">${empty}</p></div>` : `
-      ${tabs.length > 2 ? `<div class="tabs" id="dtabs">${tabs.map(([k, n]) => `<button type="button" data-tab="${k}">${e(n)}</button>`).join("")}</div>` : ""}
+      ${tabs.length > 2 && !story ? `<div class="tabs" id="dtabs">${tabs.map(([k, n]) => `<button type="button" data-tab="${k}">${e(n)}</button>`).join("")}</div>` : ""}
       <div id="msg"></div>
-      <div class="docs-list" id="dlist">${docs.map((d) => `<a href="${docHref(d, readonly)}" data-id="${d.id}" data-q="${e(haystack(d))}" title="${e(`${d.title || ""}, создан ${fmtDateTime(d.created_at)}`)}">
+      ${story ? `<div class="docs-list story" id="dlist"><h2>История дела</h2>${history(docs, all, story, { readonly })}
+        <p class="muted" id="nothing" hidden></p></div>` : `<div class="docs-list" id="dlist">${docs.map((d) => `<a href="${docHref(d, readonly)}" data-id="${d.id}" data-q="${e(haystack(d))}" title="${e(`${d.title || ""}, создан ${fmtDateTime(d.created_at)}`)}">
         <b>${e(shortName(d))}</b><span class="muted">${e(people(d))}</span>${docStatus(d, all)}</a>`).join("")}
-        <p class="muted" id="nothing" hidden>Ничего не найдено. Измените поиск или выберите «Все».</p></div>`;
+        <p class="muted" id="nothing" hidden>Ничего не найдено. Измените поиск или выберите «Все».</p></div>`}`;
 
     function bind() {
       const box = document.getElementById("paper"), dock = document.getElementById("dock");
@@ -627,13 +654,13 @@
   async function viewIndex() {
     const [docs, top] = await Promise.all([Store.listDocs(), notices()]);
     const wait = waiting(docs), list = browser(docs, { state: home, reload: viewIndex, empty: `Пока нет документов. Нажмите «Создать», чтобы сделать первый.` });
-    shell("home", wait.length ? "Ждём ответа" : "Документы", `
+    shell("home", "Документы", `
       ${top.html}
       ${wait.length ? `<div class="waits">${wait.slice(0, 3).map(({ d, due }) => `<a class="wait-card" href="#/doc/${d.id}" data-id="${d.id}">
           <span><b class="t">${e(d.num || shortName(d))}</b><span class="muted t">${e(d.client || "")}</span></span>
           <strong data-due="${+due}" data-big></strong><div class="bar"><i data-bar="${+due}"></i></div>
           <span class="muted until" data-due="${+due}" data-until="${e(iso(due) === iso(new Date()) ? fmtDateTime(due).slice(-5) : `${p2(due.getDate())}.${p2(due.getMonth() + 1)}, ${fmtDateTime(due).slice(-5)}`)}"></span></a>`).join("")}</div>` : ""}
-      ${list.html}`, { side: paper(), fit: true });
+      ${list.html}`, { side: paper(), fit: true, tools: wait.length ? `<span class="muted">Ждём ответа: ${wait.length}</span>` : "" });
     const { filter } = list.bind(), gq = document.getElementById("gq");
     gq.value = home.q;
     gq.oninput = () => { home.q = gq.value; filter(); };
@@ -816,6 +843,12 @@
     const keep = FormKeep.open([profile.id, doc ? `doc${doc.id}` : id, links._request ? `request${links._request}` : pick || ""].filter(Boolean).join("-"), baseOf(doc?.data));
     const kept = keep.stored;
     const def = (f) => kept && f.name in kept.v ? kept.v[f.name] : doc ? (doc.data[f.name] ?? "") : start && f.name in start ? start[f.name] : (f.default === "today" ? iso(today) : f.default === "month" ? iso(month) : f.default === "now" ? now : (f.default ?? ""));
+    // разделы формы: section у первого поля раздела, in — поле из другого места списка
+    const sections = [];
+    t.fields.forEach((f) => {
+      if (f.section || !sections.length) sections.push({ name: f.section || "", fields: [] });
+      (sections.find((x) => f.in && x.name === f.in) || sections.at(-1)).fields.push(f);
+    });
     const colHtml = (c) => c.type === "select"
       ? `<select data-k="${c.key}" title="${e(c.label || "")}">${c.options.map((o) => `<option value="${e(o.value)}">${e(o.label)}</option>`).join("")}</select>`
       : c.type === "checkbox" ? `<label class="fl-check" data-col="${c.key}"><input type="checkbox" data-k="${c.key}"> ${e(c.label)}</label>`
@@ -829,15 +862,14 @@
     shell(doc ? "home" : "new", doc ? (doc.draft ? `Черновик: ${t.name}` : `Изменить: ${doc.title}`) : t.name, `
       ${(doc && !doc.draft) || complete(profile) ? "" : `<div class="warn">Сначала заполните <a href="#/profile">личный кабинет</a>.</div>`}
       <div id="msg"></div>
-      <div class="fill"><div class="bar"><i id="filled"></i></div><div class="need-row"><p class="muted need" id="need" aria-live="polite"></p><span class="kept" id="kept" hidden></span></div></div>
-      ${kept ? `<div class="restored" id="restored"><span>Вернули то, что вы не успели сохранить: ${e(fmtDateTime(kept.at))}.</span><button type="button" class="btn small ghost" id="refresh-form">${doc ? "Вернуть как было" : "Начать заново"}</button></div>` : ""}<form id="df" data-tpl="${e(id)}" autocomplete="off"><div class="grid">
-      ${Cases.pickHtml(t, doc, pick)}
-      ${t.fields.map((f) => f.type === "list"
+      <div class="fill"><div class="bar"><i id="filled"></i></div><div class="need-row"><p class="muted need" id="need"></p><span class="kept" id="kept" hidden></span></div></div>
+      ${kept ? `<div class="restored" id="restored"><span>Вернули то, что вы не успели сохранить: ${e(fmtDateTime(kept.at))}.</span><button type="button" class="btn small ghost" id="refresh-form">${doc ? "Вернуть как было" : "Начать заново"}</button></div>` : ""}<form id="df" data-tpl="${e(id)}" autocomplete="off">${Cases.pickHtml(t, doc, pick)}
+      ${sections.map((sec) => `<section class="form-sec" data-sec>${sec.name ? `<h2>${e(sec.name)}${icon("check")}</h2>` : ""}<div class="grid form-grid">${sec.fields.map((f) => f.type === "list"
         ? `<div class="field-list" data-field="${f.name}"><span class="fl-label">${e(f.label)}</span>${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}<div class="fl-items" data-list="${f.name}"></div>
             <button type="button" class="btn ghost small fl-add">+ ${e(f.addLabel || "Добавить пункт")}</button></div>`
         : f.type === "checkbox"
         ? `<label class="check" data-field="${f.name}"><input type="checkbox" name="${f.name}" ${def(f) ? "checked" : ""}> ${e(f.label)}</label>`
-        : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : ""} ${f.newRow ? "row-start" : ""}">${e(f.label)}
+        : `<label data-field="${f.name}" class="${f.type === "textarea" || f.wide ? "wide" : f.half ? "half" : ""} ${f.newRow ? "row-start" : ""}">${e(f.label)}
         ${f.type === "textarea" ? `<textarea name="${f.name}" rows="${f.rows || 6}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${e(def(f))}</textarea>`
         : f.type === "url" ? `<input name="${f.name}" type="url" ${f.shot ? "data-shot" : ""} value="${e(def(f))}" placeholder="${e(f.placeholder || "https://")}" ${f.required ? "required" : ""}>`
         : f.type === "select" ? `<select name="${f.name}" ${f.required ? "required" : ""}>${f.options.map((o) =>
@@ -847,8 +879,8 @@
         : f.type === "date" ? dateInput(`name="${f.name}" ${f.required ? "required" : ""}`, HBA.toDmy(def(f)))
         : `<input name="${f.name}" type="text" ${f.type === "money" ? 'inputmode="numeric"' : ""} ${f.lookup ? `list="dl-${f.name}" autocomplete="off"` : ""}
           value="${e(def(f))}" placeholder="${e(f.placeholder || "")}" ${f.required ? "required" : ""}>${f.lookup ? `<datalist id="dl-${f.name}"></datalist>` : ""}`}
-        ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}
-      </div><div class="warn" id="notice" style="margin-bottom:16px" hidden></div></form>`,
+        ${f.hint ? `<small class="muted">${e(f.hint)}</small>` : ""}</label>`).join("")}</div></section>`).join("")}
+      <div class="warn" id="notice" style="margin-bottom:16px" hidden></div></form>`,
       { side: paper(`<button class="btn main-act" id="done" form="df" disabled>Готово</button>
         ${draftMode ? `<button type="button" class="btn" id="draft">${doc ? "Сохранить черновик" : "В черновики"}</button>` : ""}
         ${doc ? `<a class="btn" id="cancel" href="${doc.draft ? "#/docs" : `#/doc/${doc.id}`}">Отмена</a>` : ""}`) });
@@ -955,6 +987,7 @@
         form.querySelectorAll(`[data-field="${f.name}"] :is(input, select, button)`).forEach((el) => (el.disabled = !show));
         const list = form.querySelector(`[data-list="${f.name}"]`); if (list && show) list.renumber();
       });
+      form.querySelectorAll("[data-sec]").forEach((x) => (x.hidden = ![...x.querySelectorAll("[data-field]")].some((y) => !y.hidden)));
     };
     // поля с auto(values, lawyer) заполняются сами, пока их не правили вручную; auto возвращает null, когда заполнять нечем
     const autos = t.fields.filter((f) => f.auto).map((f) => {
@@ -987,37 +1020,46 @@
     }));
     // что ещё не заполнено (пока список не пуст, кнопка «Готово» серая)
     const missing = () => {
-      const out = [];
+      const names = [], out = { push: (text, field) => names.push({ text, field }) };
       if ((!doc || doc.draft) && !complete(profile)) out.push("личный кабинет");
       const v = values();
       if (Shots.busy(form)) out.push("дождитесь загрузки скриншотов");
       t.fields.forEach((f) => {
         if (hiddenField(f)) return;
         if (f.type === "list") {
-          if ((typeof f.required === "function" ? f.required(v) : f.required) && !v[f.name].length) return out.push(f.label);
+          if ((typeof f.required === "function" ? f.required(v) : f.required) && !v[f.name].length) return out.push(f.label, f.name);
           if (!f.columns) return;
           [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)].forEach((r, i) => {
             const o = readRow(f, r);
             const bad = rowFilled(f, o) && f.columns.some((c) => cellBad(f, c, o));
             f.columns.filter((c) => f.cards || (c.required && isText(c))).forEach((c) => r.querySelector(`[data-k="${c.key}"]`).classList.toggle("bad", rowFilled(f, o) && !!cellBad(f, c, o)));
-            if (bad) out.push(`${f.label.split(":")[0]}, строка ${i + 1}`);
+            if (bad) out.push(`${f.label.split(":")[0]}, строка ${i + 1}`, f.name);
           });
           return;
         }
         if (f.type === "checkbox") return;
         const el = form[f.name];
-        if (f.type === "date" ? (f.required || el.value.trim()) && !HBA.fromDmy(el.value) : !el.checkValidity()) out.push(f.label);
+        if (f.type === "date" ? (f.required || el.value.trim()) && !HBA.fromDmy(el.value) : !el.checkValidity()) out.push(f.label, f.name);
       });
-      return out;
+      return names;
     };
     const done = document.getElementById("done"), need = document.getElementById("need");
     const notice = document.getElementById("notice");
+    const short = (x) => x.replace(/^\d+\. /, "").replace(/ \(.*\)$/, "");
+    need.onclick = (ev) => {
+      const b = ev.target.closest("[data-go]"); if (!b) return;
+      const box = form.querySelector(`[data-field="${b.dataset.go}"]`);
+      box.scrollIntoView({ block: "center", behavior: motionOn() ? "smooth" : "auto" });
+      box.querySelector("input:not([type=checkbox]), textarea, button")?.focus({ preventScroll: true });
+    };
     const refreshState = () => {
       const m = missing(), warn = t.notice ? t.notice(values()) : "";
       notice.hidden = !warn; notice.textContent = warn || "";
       done.disabled = m.length > 0;
-      need.textContent = m.length ? `Осталось заполнить: ${m.slice(0, 4).join(", ")}${m.length > 4 ? ` и ещё ${m.length - 4}` : ""}` : "Всё заполнено, документ можно сохранять";
-      document.getElementById("need").title = document.getElementById("need").textContent;
+      // названия полей нажимаются и ведут к полю
+      const left = m.length ? `Осталось ${m.length}: ${m.slice(0, 4).map((x) => (x.field ? `<button type="button" class="link" data-go="${x.field}">${e(short(x.text))}</button>` : e(x.text))).join(", ")}${m.length > 4 ? "…" : ""}` : "Всё заполнено, документ можно сохранять";
+      if (need.last !== left) need.innerHTML = need.last = left;
+      form.querySelectorAll("[data-sec]").forEach((x) => x.classList.toggle("full", ![...x.querySelectorAll("[data-field]")].some((y) => m.some((z) => z.field === y.dataset.field))));
       const all = t.fields.filter((f) => f.required && !hiddenField(f)).length + 1;
       document.getElementById("filled").style.width = `${m.length ? Math.max(6, Math.min(94, 100 * (1 - m.length / all))) : 100}%`;
     };
@@ -1145,13 +1187,11 @@
     const url = doc.data._forum, main = text ? t.render(doc.data, lawyer) : "";
     // шаги по порядку: файл или текст, сообщения, публикация, ссылка на пост. Сделанные помнит этот браузер
     const KEY = `hba-steps-${doc.id}`, done = new Set((() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })());
-    const textStep = (key, name, value, note) => ({ key, name, note, act: copyBtn(`data-copy="${key}"`, ""),
+    const textStep = (key, name, value, note) => ({ key, name, note, act: copyBtn(`data-copy="${key}"`, "ghost"),
       more: `<details><summary>Показать текст</summary><textarea id="txt-${key}" readonly rows="${Math.min(16, value.split("\n").length + Math.ceil(value.length / 90) + 1)}">${e(value)}</textarea></details>` });
     const steps = [
-      !text && { key: "png", name: "Скопировать документ", note: "Картинка в полном качестве, вставляется через Ctrl+V", act: `<div class="row"><button type="button" class="btn ghost" id="getpng">Скачать PNG</button>${copyBtn("data-page-copy", "")}</div>` },
       ...extra.map((x, i) => textStep(`x${i}`, x.title, x.text, x.forum ? "Для публикации на форуме" : "Готовый текст")),
-      text && textStep("main", "Текст для форума", main, "Вставьте в сообщение на форуме"),
-      t.forumUrl && { key: "forum", name: "Опубликовать на форуме", note: "Откроется нужный раздел", act: `<a class="btn" data-step="forum" href="${e(t.forumUrl)}" target="_blank" rel="noopener">Перейти на форум ↗</a>` },
+      t.forumUrl && { key: "forum", name: "Опубликовать на форуме", note: "Откроется нужный раздел", act: `<a class="btn ghost" data-step="forum" href="${e(t.forumUrl)}" target="_blank" rel="noopener">Перейти на форум ↗</a>` },
       { key: "link", name: "Ссылка на пост", note: url || mine ? (doc.template === "lawyer_request" ? "Подставится в жалобу, если ответа не будет" : "Чтобы быстро найти публикацию") : "Не указана",
         act: safeUrl(url) ? `<a class="btn ghost" href="${e(url)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : "",
         more: mine ? `<form id="ff" autocomplete="off"><input name="forum" type="url" aria-label="Ссылка на пост" placeholder="https://forum.gta5rp.com/threads/…" value="${e(url || "")}"><button class="btn">Сохранить</button></form>` : "" },
@@ -1163,10 +1203,11 @@
       ${doc.draft ? `<div class="warn">Это черновик: документ ещё не готов.</div>` : ""}
       ${ending ? `<div class="warn">${e(ending.text)}: договор действует по ${e(HBA.dateShort(doc.data.period_to))}.</div>` : ""}
       ${dated ? dueCard(doc, siblings, mine) : ""}
+      <h2 class="next-title">Что дальше</h2>
       <div class="steps">${steps.map((x) => `<div class="step" data-key="${x.key}"><div><b>${e(x.name)}</b><br><span class="muted">${e(x.note)}</span></div>${x.act}${x.more || ""}</div>`).join("")}</div>
       <div id="msg"></div>
       <p class="muted" style="margin:0">Создан ${e(fmtDateTime(doc.created_at))}${doc.updated_at ? `, изменён ${e(fmtDateTime(doc.updated_at))}` : ""}</p>`,
-      { tools: extraActs, side: paper(`${text ? copyBtn('data-copy="main"') : copyBtn("data-page-copy")}
+      { tools: extraActs, docFirst: true, side: paper(`${text ? `${copyBtn('data-copy="main"')}<textarea id="txt-main" readonly hidden>${e(main)}</textarea>` : `${copyBtn("data-page-copy")}<button type="button" class="btn" id="getpng">Скачать PNG</button>`}
         ${mine ? `<a class="btn" href="#/doc/${doc.id}/edit">Изменить</a>` : ""}`) });
     const paintSteps = () => {
       const cur = steps.find((x) => !isDone(x.key));
@@ -1189,8 +1230,6 @@
     const pngs = () => (made ||= Sheet.pngs(doc.template, doc.data, lawyer).catch((x) => { made = null; throw x; }));
     const sheet = Sheet.create(document.getElementById("paper"), { onOpen: async (i) => openViewer(await pngs(), i), onPage: () => {
       copyLabels(sheet);
-      const note = document.querySelector('[data-key="png"] .muted');
-      if (note && sheet.count > 1) note.textContent = `Страниц: ${sheet.count}. Копируются по одной, вставляются через Ctrl+V`;
     } });
     const get = (b) => busy(b, async () => { await savePngs(await pngs(), t.fileName(doc.data, lawyer)); finish("png"); }, "Скачано");
     const getBtn = document.getElementById("getpng");
@@ -1366,9 +1405,9 @@
         return `<tr class="${b ? "banned" : ""}" data-uid="${e(u.id)}" data-q="${e(userHaystack(u, [b && "в чс", statusOf(u) !== "approved" && STATUS[statusOf(u)][0]].filter(Boolean).join(" ")))}"><td>${u.login ? e(u.login) : `${e(u.username || "—")} <span class="muted">(Discord, логин не задан)</span>`}${b ? ` <span class="pill ban">В ЧС</span>` : ""}</td><td>${e(u.full_name || "—")}</td>
         <td class="muted">${u.created_at ? e(fmtDate(u.created_at)) : "—"}</td>
         <td>${statusOf(u) !== "approved" ? statusPill(statusOf(u)) : `<select data-user="${e(u.id)}">${groups.map((g) => `<option value="${e(g.id)}" ${g.id === u.group_id ? "selected" : ""}>${e(g.name)}</option>`).join("")}</select>`}</td>
-        <td class="actions"><a href="#/admin/user/${e(u.id)}">Профиль</a><a href="#/admin/user/${e(u.id)}/docs">Документы</a>
-          ${me || u.group_id === "admin" ? "" : b ? `<button class="link" data-unban="${b.id}" title="Разблокировать">Из ЧС</button>` : `<button class="link danger" data-ban="${e(u.id)}" data-name="${e(userName(u))}">В ЧС</button>`}
-          ${me ? "" : `<button class="link danger" data-deluser="${e(u.id)}" data-name="${e(userName(u))}">Удалить</button>`}</td></tr>`; }).join("")}
+        <td class="actions"><a href="#/admin/user/${e(u.id)}">Профиль</a><a href="#/admin/user/${e(u.id)}/docs">Документы</a>${me ? `<span class="row-more"></span>` : `<details class="menu right row-more"><summary class="btn icon ghost" aria-label="Ещё действия: ${e(userName(u))}">${icon("more")}</summary><div class="menu-list">
+          ${u.group_id === "admin" ? "" : b ? `<button type="button" data-unban="${b.id}">${icon("ban")}Убрать из чёрного списка</button>` : `<button type="button" data-ban="${e(u.id)}" data-name="${e(userName(u))}">${icon("ban")}В чёрный список</button>`}
+          <button type="button" class="danger" data-deluser="${e(u.id)}" data-name="${e(userName(u))}">${icon("trash")}Удалить аккаунт</button></div></details>`}</td></tr>`; }).join("")}
       </table></div><p class="muted hidden" id="nothing">Никого не найдено.</p></div>`);
     const uq = document.getElementById("uq"), usort = document.getElementById("usort"), udir = document.getElementById("udir");
     const rows = new Map([...document.querySelectorAll("tr[data-uid]")].map((tr) => [tr.dataset.uid, tr]));
@@ -1387,6 +1426,13 @@
     usort.onchange = () => { userList.sort = usort.value; userList.desc = USER_SORTS[usort.value].desc; orderUsers(); };
     udir.onclick = () => { userList.desc = !userList.desc; orderUsers(); };
     orderUsers(); filterUsers();
+    // таблица прокручивается вбок и обрезала бы меню, поэтому оно встаёт по месту кнопки поверх страницы
+    document.querySelectorAll("details.row-more").forEach((d) => d.addEventListener("toggle", () => {
+      if (!d.open) return;
+      const r = d.querySelector("summary").getBoundingClientRect(), m = d.querySelector(".menu-list"), below = r.bottom + 8 + m.offsetHeight < innerHeight;
+      Object.assign(m.style, { top: `${below ? r.bottom + 8 : r.top - 8 - m.offsetHeight}px`, right: `${document.documentElement.clientWidth - r.right}px` });
+      addEventListener("scroll", () => (d.open = false), { once: true, capture: true });
+    }));
     const reload = async (ok) => { await viewUsers(); if (ok) msg(`<div class="ok">${e(ok)}</div>`); };
     document.querySelectorAll("[data-user]").forEach((s) => (s.onchange = async () => {
       try {
@@ -1618,7 +1664,7 @@
     }));
   }
 
-  const Cases = HBA.casePages({ shell, icon, ask, msg, err, docsTable, bindDocsTable, browser, paper, fmtDate, canUse, canReview, flash: (m) => (flash = m) });
+  const Cases = HBA.casePages({ shell, icon, ask, msg, err, docsTable, bindDocsTable, browser, paper, history, docStatus, shortName, docHref, wide, tickDue, fmtDate, canUse, canReview, flash: (m) => (flash = m) });
   HBA.fontCss(); // рукописный шрифт для подписи в личном кабинете
   route();
 })();

@@ -24,9 +24,9 @@
     title: (d) => `Постановление ${d.number} — ${people(d).map((x) => x.name).filter(Boolean).join(", ")}`,
     page: { width: "210mm", height: "247mm", padding: "0", pngWidth: 2148 },
     fields: [
-      { name: "number", label: "Номер (после No.)", type: "text", placeholder: "KA-XXXX", required: true },
+      { name: "number", section: "Постановление", label: "Номер (после No.)", type: "text", placeholder: "KA-XXXX", required: true },
       { name: "date", label: "Дата", type: "date", required: true, default: "today" },
-      { name: "people", label: "Сотрудники: кого назначить или освободить", type: "list", addLabel: "Добавить сотрудника", required: true,
+      { name: "people", section: "Сотрудники", label: "Кого назначить или освободить", type: "list", addLabel: "Добавить сотрудника", required: true,
         columns: [
           { key: "action", type: "select", options: [{ value: "appoint", label: "Назначить" }, { value: "release", label: "Освободить" }] },
           { key: "name", label: "Ник сотрудника", placeholder: "Ник, например Aris Lovelace", required: true },
