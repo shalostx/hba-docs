@@ -28,6 +28,8 @@
   const hasPersonal = (v) => v.kind === "both" || v.kind === "personal";
   const isCustom = (v) => v.kind === "custom";
   const needsRecipient = (v) => hasPersonal(v) || isCustom(v);
+  // запрос (или его часть) направлен конкретному сотруднику: ему отдельно пишут по игровой почте
+  const toOfficer = (v) => hasVideo(v) || (needsRecipient(v) && v.recipient === "officer");
   const badge = (s) => { s = String(s || "").trim(); return s.startsWith("[") ? s : `[${s}]`; };
   const FACTIONS = ["LSPD", "LSSD", "FIB", "SANG", "USSS", "SASPA"];
   const clean = (s) => String(s || "").replace(/[\[\]]/g, "").trim(); // квадратные скобки не попадают в текст
@@ -95,11 +97,17 @@
 .doc-lawyer_request .sign .who { position: absolute; right: 0; top: 10.2mm; font-size: 11pt; line-height: 5.6mm; }
 .doc-lawyer_request .foot { margin-top: auto; text-align: center; font-size: 10.3pt; line-height: 5.9mm; }
 `,
-    // уведомление сотруднику через игровую почту, если часть запроса направлена ему лично
     forumUrl: "https://forum.gta5rp.com/threads/advokat-skiye-zaprosy-advokatov-shtata-san-andreas.3427099/page-1000",
+    // подтверждения уведомлений: сохраняются на странице готового запроса и подставляются в жалобу
+    proofs: (v) => [
+      { key: "_notice", name: "Ссылка на уведомление в ЧП", placeholder: "https://discord.com/channels/…",
+        note: "Ваше сообщение в канале gov-уведомления на сервере ЧП в Discord: правая кнопка мыши, «Копировать ссылку на сообщение»" },
+      toOfficer(v) && { key: "_mail", name: "Скриншот почтового уведомления", shot: true,
+        note: "Письмо, которое вы отправили сотруднику по игровой почте" },
+    ].filter(Boolean),
+    // уведомление сотруднику через игровую почту, если часть запроса направлена ему лично
     texts(v, lawyer) {
-      const toOfficer = hasVideo(v) || (needsRecipient(v) && v.recipient === "officer");
-      if (!toOfficer) return [];
+      if (!toOfficer(v)) return [];
       const name = v.officer_type === "name" ? clean(v.officer) : v.officer_type ? officerDesc(v) : String(v.officer || "").replace(/^\[|\]$/g, "").trim();
       const what = hasVideo(v)
         ? `предоставить полную видеофиксацию процессуальных действий, а также доказательства и основания привлечения к ответственности в отношении ${v.client_name} за период ${HBA.dateShort(v.act_date)} с ${v.time_from} по ${v.time_to}`

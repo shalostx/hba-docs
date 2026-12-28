@@ -88,7 +88,7 @@
       { name: "preset", label: "Шаблон жалобы", type: "select", options: PRESETS, default: "custom", required: true },
       { name: "request_number", section: "Запрос без ответа", label: "Адвокатский запрос (номер)", type: "text", placeholder: "BAR-XXXX", required: true, when: ignored,
         lookup: { template: "lawyer_request", key: "number", notFound: "Такой запрос не найден, заполните данные вручную", fill: {
-          request_url: (d) => d.data._forum || "", request_date: (d) => HBA.toDmy(d.data.date), request_time: (d) => d.data.time,
+          request_url: (d) => d.data._forum || "", gov_post_url: (d) => d.data._notice || "", mail_url: (d) => d.data._mail || "", request_date: (d) => HBA.toDmy(d.data.date), request_time: (d) => d.data.time,
           request_subject: (d) => reqSubject(d.data), who: (d) => reqWho(d.data),
           // сначала очищаем данные договора, чтобы не остались от другого клиента; затем их подставит номер договора
           client_name: (d) => d.data.client_name, client_passport: () => "", contract_url: () => "", contract: (d) => d.data.contract } } },
@@ -120,9 +120,9 @@
       { name: "gov_url", label: "6. Уведомление в спец. связи: скриншот", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true, wide: true, when: ignored,
         hint: "Нужен скриншот вашего сообщения с уведомлением в канале gov-уведомления на сервере ЧП в Discord" },
       { name: "gov_post_url", label: "6. Уведомление в спец. связи: ссылка на сообщение в Discord", type: "url", placeholder: "https://discord.com/channels/...", required: true, wide: true, when: ignored,
-        hint: "Ссылка на это же сообщение в канале gov-уведомления: нажмите на него правой кнопкой мыши и выберите «Копировать ссылку на сообщение»" },
+        hint: "Ссылка на это же сообщение в канале gov-уведомления: нажмите на него правой кнопкой мыши и выберите «Копировать ссылку на сообщение». Подставится сама, если сохранена на странице запроса" },
       { name: "mail_url", label: "6. Почтовое уведомление: скриншот", type: "url", shot: true, placeholder: "https://imgur.com/...", required: true, wide: true, when: (v) => ignored(v) && withOfficer(v),
-        hint: "Нужен скриншот письма, которое вы отправили сотруднику по игровой почте. Его можно сделать и после отправки: на почте встаньте на метку получения товара, в меню, которое откроется справа, есть раздел отправленных писем" },
+        hint: "Нужен скриншот письма, которое вы отправили сотруднику по игровой почте. Его можно сделать и после отправки: на почте встаньте на метку получения товара, в меню, которое откроется справа, есть раздел отправленных писем. Подставится сам, если сохранён на странице запроса" },
       { name: "inbox_url", label: "6. Входящие сообщения на личной почте: скриншоты переписок", type: "url", shot: true, placeholder: "https://imgur.com/a/...", required: true, wide: true, when: ignored,
         hint: "Вставьте скриншоты личных переписок с обвиняемыми: несколько картинок сами сложатся в один альбом. Это доказывает, что они вам никак не ответили" },
       { name: "evidence_extra", label: "6. Дополнительные доказательства (если есть)", type: "list", addLabel: "Добавить доказательство", when: ignored,

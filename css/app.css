@@ -411,6 +411,7 @@ table.log td { font-size: 14px; }
 .step summary { cursor: pointer; color: var(--muted); width: max-content; }
 .step textarea { width: 100%; margin-top: 10px; font-size: 14px; }
 .step form { display: flex; flex-wrap: wrap; gap: 10px; }
+.step form > .btn { align-self: flex-start; }
 .step form input { flex: 1; min-width: 200px; min-height: 48px; border-radius: 24px; }
 
 /* ---------- кабинет ---------- */
@@ -502,7 +503,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
 
 /* ---------- скриншоты в полях-ссылках (js/shots.js) ---------- */
 .shot { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-:is(.row, .due-card form) > .shot, .fl-row > .shot { flex: 1; min-width: 200px; }
+:is(.row, .due-card form, .step form) > .shot, .fl-row > .shot { flex: 1; min-width: 200px; }
 .fl-row > .shot { flex: 2; }
 .fl-row:not(.fl-card):has(.shot-strip:not([hidden])) { align-items: flex-start; }
 .fl-row:not(.fl-card):has(.shot-strip:not([hidden])) .fl-n { margin-top: 13px; }

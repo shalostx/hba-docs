@@ -1189,14 +1189,21 @@
     const KEY = `hba-steps-${doc.id}`, done = new Set((() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })());
     const textStep = (key, name, value, note) => ({ key, name, note, act: copyBtn(`data-copy="${key}"`, "ghost"),
       more: `<details><summary>Показать текст</summary><textarea id="txt-${key}" readonly rows="${Math.min(16, value.split("\n").length + Math.ceil(value.length / 90) + 1)}">${e(value)}</textarea></details>` });
+    const proofs = !doc.draft && t.proofs ? t.proofs(doc.data) : [];
+    const openLink = (link, label) => (safeUrl(link) ? `<a class="btn ghost" href="${e(link)}" target="_blank" rel="noopener">${label}</a>` : "");
+    const linkForm = (key, label, placeholder, shot) => (!mine ? "" : `<form data-link autocomplete="off"><input name="${key}" type="url" ${shot ? "data-shot" : ""} pattern="https?://.+" title="Ссылка начинается с https://" aria-label="${e(label)}" placeholder="${e(placeholder || "https://")}" value="${e(doc.data[key] || "")}"><button class="btn">Сохранить</button></form>`);
     const steps = [
       ...extra.map((x, i) => textStep(`x${i}`, x.title, x.text, x.forum ? "Для публикации на форуме" : "Готовый текст")),
       t.forumUrl && { key: "forum", name: "Опубликовать на форуме", note: "Откроется нужный раздел", act: `<a class="btn ghost" data-step="forum" href="${e(t.forumUrl)}" target="_blank" rel="noopener">Перейти на форум ↗</a>` },
       { key: "link", name: "Ссылка на пост", note: url || mine ? (doc.template === "lawyer_request" ? "Подставится в жалобу, если ответа не будет" : "Чтобы быстро найти публикацию") : "Не указана",
-        act: safeUrl(url) ? `<a class="btn ghost" href="${e(url)}" target="_blank" rel="noopener">Открыть пост ↗</a>` : "",
-        more: mine ? `<form id="ff" autocomplete="off"><input name="forum" type="url" aria-label="Ссылка на пост" placeholder="https://forum.gta5rp.com/threads/…" value="${e(url || "")}"><button class="btn">Сохранить</button></form>` : "" },
+        act: openLink(url, "Открыть пост ↗"), more: linkForm("_forum", "Ссылка на пост", "https://forum.gta5rp.com/threads/…") },
+      // ссылки, которые шаблон просит после публикации (уведомления по адвокатскому запросу)
+      ...proofs.map((x) => ({ key: x.key, name: x.name, note: doc.data[x.key] || mine ? x.note : "Не указана",
+        act: openLink(doc.data[x.key], "Открыть ↗"), more: linkForm(x.key, x.name, x.placeholder, x.shot) })),
     ].filter(Boolean);
-    const isDone = (k) => (url && mine) || done.has(k);
+    // шаг со ссылкой сделан, когда она сохранена; остальные шаги — по отметке в браузере или если пост уже опубликован
+    const saved = { link: url, ...Object.fromEntries(proofs.map((x) => [x.key, doc.data[x.key]])) };
+    const isDone = (k) => (k in saved ? mine && !!saved[k] : (url && mine) || done.has(k));
     const extraActs = `${mine || canReview() ? (doc.case_id ? `<a class="btn small ghost" href="#/case/${doc.case_id}">${icon("folder")}Открыть дело</a>` : doc.client_id ? `<a class="btn small ghost" href="#/client/${doc.client_id}">${icon("user")}Карточка клиента</a>` : "") : ""}`;
     shell(mine ? "home" : isAdmin() ? "users" : "cases", doc.title, `
       ${mine ? "" : `<div class="warn">Документ пользователя ${e(lawyer.full_name || "")}: ${isAdmin() ? `вы смотрите его как администратор. <a href="#/admin/user/${e(doc.user_id)}/docs">Все его документы</a>` : "вы можете его только смотреть."}</div>`}
@@ -1219,12 +1226,19 @@
     if (mine) bindDue(doc);
     bindCopy((key) => { finish(key); if (key === "main") stamp(); });
     document.querySelectorAll("[data-step]").forEach((a) => a.addEventListener("click", () => finish(a.dataset.step)));
-    if (mine) document.getElementById("ff").onsubmit = async (ev) => {
+    // после сохранения страница рисуется заново, поэтому вместе с нажатым полем сохраняются и остальные заполненные ссылки
+    const linkForms = [...document.querySelectorAll("form[data-link]")];
+    linkForms.forEach((form) => (form.onsubmit = async (ev) => {
       ev.preventDefault();
-      const link = ev.target.forum.value.trim();
-      try { await Store.updateDoc(doc.id, doc.title, { ...doc.data, _forum: link || undefined }); route(); }
-      catch (x) { msg(err(x.message)); }
-    };
+      const btns = linkForms.map((f) => f.querySelector(".btn"));
+      btns.forEach((b) => (b.disabled = true));
+      try {
+        await Promise.all(linkForms.map((f) => Shots.ready(f)));
+        const data = { ...doc.data };
+        linkForms.forEach((f) => { const i = f.querySelector("input[name]"); if (f === form || i.checkValidity()) data[i.name] = i.value.trim() || undefined; });
+        await Store.updateDoc(doc.id, doc.title, data); route();
+      } catch (x) { msg(err(x.message)); btns.forEach((b) => (b.disabled = false)); }
+    }));
     // картинки готовятся один раз, при первом скачивании, копировании или просмотре
     let made = null;
     const pngs = () => (made ||= Sheet.pngs(doc.template, doc.data, lawyer).catch((x) => { made = null; throw x; }));
