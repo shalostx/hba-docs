@@ -74,6 +74,7 @@
   HBA.registerTemplate({
     id: "prosecutor_complaint",
     output: "text",
+    forumPost: true, // превью в виде поста на форуме (js/forumpost.js)
     name: "Жалоба в прокуратуру",
     description: "Обращение в прокуратуру: готовый текст для форума.",
     defaultMinGroup: "lawyer",

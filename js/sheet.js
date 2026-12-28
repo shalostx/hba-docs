@@ -63,6 +63,10 @@ window.Sheet = (() => {
           const r = new Range(); r.setStart(n, i); r.setEnd(n, i + x.length); ranges.push(r);
         }
       }
+      // в посте на форуме адрес спрятан под текстом ссылки, поэтому подсвечивается сама ссылка
+      box.querySelectorAll(".fp-body a").forEach((a) => {
+        if (a.textContent !== list[0] && a.getAttribute("href") === list[0]) { const r = new Range(); r.selectNodeContents(a); ranges.push(r); }
+      });
       if (!ranges.length) return;
       CSS.highlights.set("field", new Highlight(...ranges));
       const on = pages.findIndex((w) => ranges.some((r) => w.contains(r.startContainer)));
@@ -80,7 +84,11 @@ window.Sheet = (() => {
       if (t.output === "text") {
         const old = box.querySelector(".paper-text")?.scrollTop || 0, was = shown();
         pages = [];
-        box.innerHTML = `<div class="paper-text" tabindex="0">${textHtml(t, v, l)}</div>`;
+        if (t.forumPost) { // вид готового поста на форуме
+          const title = t.texts(v, l).find((x) => x.forum)?.text || "", text = t.render(v, l);
+          box.innerHTML = `<div class="paper-text forum" tabindex="0">${ForumPost.html(title, text)}<button type="button" class="fp-open">Открыть крупно</button></div>`;
+          box.querySelector(".fp-open").onclick = () => ForumPost.open(title, text);
+        } else box.innerHTML = `<div class="paper-text" tabindex="0">${textHtml(t, v, l)}</div>`;
         box.firstChild.scrollTop = old;
         dissolve(was);
         paintTabs(); onPage?.();
