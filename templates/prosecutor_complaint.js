@@ -38,13 +38,8 @@
     personal: "личные данные сотрудника",
   }[d.kind] || (d.items || []).join("; "));
 
-  // срок ответа: +1 день от даты и времени запроса
-  const deadline = (v) => {
-    if (!v.request_date) return null;
-    const d = new Date(`${v.request_date}T${/^\d{2}:\d{2}$/.test(v.request_time) ? v.request_time : "00:00"}:00`);
-    d.setDate(d.getDate() + 1);
-    return d;
-  };
+  // срок ответа считается так же, как в самом запросе
+  const deadline = (v) => HBA.requestDue(v.request_date, v.request_time, v.request_term);
   const p2 = (n) => String(n).padStart(2, "0");
   const deadlineText = (v) => { const d = deadline(v); return d ? `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()} в ${p2(d.getHours())}:${p2(d.getMinutes())}` : "—"; };
 
@@ -79,7 +74,8 @@
     description: "Обращение в прокуратуру: готовый текст для форума.",
     defaultMinGroup: "lawyer",
     title: (d) => { const n = accused(d).map((x) => x.name || [x.org, x.badge].filter(Boolean).join(" ")).filter(Boolean); return `Жалоба в прокуратуру — ${d.client_name}${n.length ? ` на ${n.join(", ")}` : ""}`; },
-    upgrade: (d) => (Array.isArray(d.people) ? d : { ...d, people: accused(d) }),
+    // request_term появился 29.12: в жалобах, созданных раньше, срок ответа был 1 день
+    upgrade: (d) => ({ ...d, people: Array.isArray(d.people) ? d.people : accused(d), request_term: d.request_term || "24" }),
     forumUrl: "https://forum.gta5rp.com/forums/zhaloby-v-prokuraturu.2265/",
     // заголовок поста на форуме (отдельно от текста)
     texts: (v, lawyer) => [{ title: "Заголовок поста", forum: true,
@@ -89,13 +85,15 @@
       { name: "preset", label: "Шаблон жалобы", type: "select", options: PRESETS, default: "custom", required: true },
       { name: "request_number", section: "Запрос без ответа", label: "Адвокатский запрос (номер)", type: "text", placeholder: "BAR-XXXX", required: true, when: ignored,
         lookup: { template: "lawyer_request", key: "number", notFound: "Такой запрос не найден, заполните данные вручную", fill: {
-          request_url: (d) => d.data._forum || "", gov_post_url: (d) => d.data._notice || "", mail_url: (d) => d.data._mail || "", request_date: (d) => HBA.toDmy(d.data.date), request_time: (d) => d.data.time,
+          request_url: (d) => d.data._forum || "", gov_post_url: (d) => d.data._notice || "", mail_url: (d) => d.data._mail || "", request_date: (d) => HBA.toDmy(d.data.date), request_time: (d) => d.data.time, request_term: (d) => String(d.data._term || 24),
           request_subject: (d) => reqSubject(d.data), who: (d) => reqWho(d.data),
           // сначала очищаем данные договора, чтобы не остались от другого клиента; затем их подставит номер договора
           client_name: (d) => d.data.client_name, client_passport: () => "", contract_url: () => "", contract: (d) => d.data.contract } } },
       { name: "who", label: "Кто не исполнил запрос", type: "select", options: WHO, default: "both", required: true, when: ignored },
       { name: "request_date", label: "Дата запроса", type: "date", required: true, when: ignored },
-      { name: "request_time", label: "Время запроса (срок ответа: +1 день)", type: "time", required: true, when: ignored },
+      { name: "request_time", label: "Время запроса", type: "time", required: true, when: ignored },
+      { name: "request_term", label: "Срок ответа, указанный в запросе", type: "select", default: String(HBA.REQUEST_HOURS), required: true, when: ignored,
+        options: [{ value: "26", label: "1 день и 2 часа" }, { value: "24", label: "1 день (запросы, созданные до обновления)" }] },
       { name: "request_subject", label: "Что требовалось предоставить", type: "text", placeholder: "видеофиксацию процессуальных действий", required: true, wide: true, when: ignored },
       { name: "contract", section: "Договор и доверитель", label: "Юр. договор (номер)", type: "text", placeholder: "LS-1407", required: true,
         lookup: { template: "legal_contract", key: "number", fill: {

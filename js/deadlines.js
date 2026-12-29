@@ -1,4 +1,4 @@
-// Сроки: ответ на адвокатский запрос (+1 день), окончание договора и уведомления для колокольчика.
+// Сроки: ответ на адвокатский запрос (+1 день и 2 часа), окончание договора и уведомления для колокольчика.
 // Здесь только расчёты по списку документов (Store.listDocs), интерфейс в js/app.js.
 window.Deadlines = (() => {
   const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -9,13 +9,8 @@ window.Deadlines = (() => {
   const norm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
   const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 
-  // срок ответа на запрос: следующий день в то же время (как в тексте документа)
-  const requestDue = (d) => {
-    if (!isDate(d.date)) return null;
-    const x = new Date(`${d.date}T${/^\d{2}:\d{2}$/.test(d.time) ? d.time : "00:00"}:00`);
-    x.setDate(x.getDate() + 1);
-    return x;
-  };
+  // срок ответа на запрос: тот же, что в тексте документа
+  const requestDue = (d) => HBA.requestDue(d.date, d.time, d.term);
   // договор действует весь последний день; дней до конца: 0 = сегодня последний день, -1 = закончился вчера
   const daysLeft = (to, now) => {
     if (!isDate(to)) return null;

@@ -230,7 +230,7 @@
   // <… data-due="мс"> раз в секунду обновляет подпись; [data-over] и [data-wait] видны после срока и до него
   function tickDue() {
     const now = Date.now();
-    document.querySelectorAll("[data-bar]").forEach((el) => (el.style.width = `${Math.min(100, Math.max(4, 100 - (+el.dataset.bar - now) / 864e3))}%`)); // сколько суток срока прошло
+    document.querySelectorAll("[data-bar]").forEach((el) => (el.style.width = `${Math.min(100, Math.max(4, 100 - (+el.dataset.bar - now) / ((+el.dataset.span || 24) * 36e3)))}%`)); // какая часть срока прошла
     document.querySelectorAll("[data-due]").forEach((el) => {
       const ms = +el.dataset.due - now, over = ms <= 0;
       el.classList.toggle("over", over);
@@ -256,7 +256,7 @@
 
   // карточка срока на странице адвокатского запроса: таймер, отметка «ответ получен», кнопка жалобы
   function dueCard(doc, docs, mine) {
-    const d = { ...doc, num: doc.data.number, client: doc.data.client_name, date: doc.data.date, time: doc.data.time, answer: doc.data._answer };
+    const d = { ...doc, num: doc.data.number, client: doc.data.client_name, date: doc.data.date, time: doc.data.time, term: doc.data._term, answer: doc.data._answer };
     const st = Deadlines.requestState(d, docs, Date.now());
     if (!st) return "";
     const due = Deadlines.requestDue(d), a = doc.data._answer, c = Deadlines.complaintFor(d, docs);
@@ -658,7 +658,7 @@
       ${top.html}
       ${wait.length ? `<div class="waits">${wait.slice(0, 3).map(({ d, due }) => `<a class="wait-card" href="#/doc/${d.id}" data-id="${d.id}">
           <span><b class="t">${e(d.num || shortName(d))}</b><span class="muted t">${e(d.client || "")}</span></span>
-          <strong data-due="${+due}" data-big></strong><div class="bar"><i data-bar="${+due}"></i></div>
+          <strong data-due="${+due}" data-big></strong><div class="bar"><i data-bar="${+due}" data-span="${e(d.term || 24)}"></i></div>
           <span class="muted until" data-due="${+due}" data-until="${e(iso(due) === iso(new Date()) ? fmtDateTime(due).slice(-5) : `${p2(due.getDate())}.${p2(due.getMonth() + 1)}, ${fmtDateTime(due).slice(-5)}`)}"></span></a>`).join("")}</div>` : ""}
       ${list.html}`, { side: paper(), fit: true, tools: wait.length ? `<span class="muted">Ждём ответа: ${wait.length}</span>` : "" });
     const { filter } = list.bind(), gq = document.getElementById("gq");
@@ -1010,14 +1010,15 @@
       a.btn.hidden = next === null || a.on;
     });
     const hiddenField = (f) => form.querySelector(`[data-field="${f.name}"]`).hidden;
-    const values = () => Object.fromEntries(t.fields.map((f) => {
+    // stamp: служебные данные, от которых зависит текст документа (например, срок ответа на запрос)
+    const values = () => Object.assign(t.stamp ? t.stamp(doc) : {}, Object.fromEntries(t.fields.map((f) => {
       if (f.type === "checkbox") return [f.name, form[f.name].checked];
       if (f.type === "list" && f.columns) return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] .fl-row`)]
         .map((r) => readRow(f, r)).filter((o) => rowFilled(f, o))];
       if (f.type === "list") return [f.name, [...form.querySelectorAll(`[data-list="${f.name}"] input`)].map((i) => i.value.trim()).filter(Boolean)];
       const v = form[f.name].value.trim();
       return [f.name, f.type === "date" ? HBA.fromDmy(v) : v];
-    }));
+    })));
     // что ещё не заполнено (пока список не пуст, кнопка «Готово» серая)
     const missing = () => {
       const names = [], out = { push: (text, field) => names.push({ text, field }) };

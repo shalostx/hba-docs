@@ -7,7 +7,7 @@ window.LoginDoc = (() => {
   async function play(box) {
     if (!box || !matchMedia("(min-width: 1061px)").matches) return;
     const t = HBA.templates.lawyer_request, d = new Date(), p = (n) => String(n).padStart(2, "0"), day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-    const v = { ...Object.fromEntries(t.fields.map((f) => [f.name, f.default ?? ""])), date: day, act_date: day, time: "12:40" };
+    const v = { ...Object.fromEntries(t.fields.map((f) => [f.name, f.default ?? ""])), date: day, act_date: day, time: "12:40", _term: HBA.REQUEST_HOURS };
     const area = document.getElementById("render-area"), fit = () => box.querySelectorAll(".live-page").forEach((w) => (w.style.zoom = box.clientWidth / +w.dataset.w));
     const draw = async () => {
       const tmp = area.appendChild(document.createElement("div"));

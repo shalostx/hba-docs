@@ -21,6 +21,15 @@ window.HBA = (() => {
       if (d.getDate() !== +m[1] || d.getMonth() !== +m[2] - 1) return "";
       return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
     },
+    // Срок ответа на адвокатский запрос: 1 день по закону + 2 часа запаса, потому что день считают от уведомления по игровой почте.
+    // Часы запоминаются в самом запросе (data._term): у созданных раньше срок остаётся опубликованным, 24 часа.
+    REQUEST_HOURS: 26,
+    requestDue(date, time, hours) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return null;
+      const d = new Date(`${date}T${/^\d{2}:\d{2}$/.test(time) ? time : "00:00"}:00`);
+      d.setHours(d.getHours() + (+hours || 24));
+      return d;
+    },
     dateShort(v) { const d = parse(v); return d ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` : ""; },
     money(v) {
       const digits = String(v ?? "").replace(/\D/g, "");

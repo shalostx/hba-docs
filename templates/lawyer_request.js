@@ -5,8 +5,12 @@
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
   const dateUs = (v) => { const d = v ? new Date(v + "T00:00:00") : null; return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : ""; };
   const nameCaps = (s) => { const [first, ...rest] = String(s || "").trim().split(/\s+/); return [first, ...rest.map((x) => x.toUpperCase())].join(" "); };
-  // 2026-10-13 -> 14.10.2026 (на следующий день)
-  const nextDay = (v) => { if (!v) return ""; const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() + 1); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
+  // срок ответа: 13.10.2026 12:00 -> 14.10.2026 14:00
+  const p2 = (n) => String(n).padStart(2, "0");
+  const dueText = (v) => {
+    const d = HBA.requestDue(v.date, v.time, v._term);
+    return d ? `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}${v.time ? ` ${p2(d.getHours())}:${p2(d.getMinutes())}` : ""}` : "";
+  };
 
   const KINDS = [
     { value: "both", label: "Видеофиксация процессуальных действий и личные данные сотрудника" },
@@ -44,6 +48,8 @@
     name: "Адвокатский запрос",
     description: "Запрос видеофиксации и/или личных данных сотрудника.",
     defaultMinGroup: "lawyer",
+    // готовый запрос сохраняет срок, с которым опубликован; новый и черновик получают действующий
+    stamp: (doc) => ({ _term: doc && !doc.draft ? doc.data._term : HBA.REQUEST_HOURS }),
     fileName: (d) => `${String(d.number || "").replace(/[^\p{L}\p{N}_-]/gu, "") || "doc"}_${HBA.compact(d.client_name)}`,
     title: (d) => `Адвокатский запрос ${d.number} — ${d.client_name}`,
     page: { width: "210mm", height: "280.4mm", padding: "0", pngWidth: 2148 },
@@ -51,7 +57,7 @@
       { name: "kind", section: "Запрос", label: "Вид запроса", type: "select", options: KINDS, default: "both", required: true },
       { name: "number", label: "Номер (после No.)", type: "text", placeholder: "BAR-XXXX", required: true },
       { name: "date", label: "Дата запроса", type: "date", required: true, default: "today" },
-      { name: "time", label: "Время запроса (срок ответа: +1 день)", type: "time", required: true, default: "now" },
+      { name: "time", label: "Время запроса (срок ответа: +1 день и 2 часа)", type: "time", required: true, default: "now" },
       { name: "contract", section: "Клиент", label: "Номер договора", type: "text", placeholder: "LS-1407", required: true,
         // если такой юр. договор уже создан на сайте, ФИО клиента подставится из него
         lookup: { template: "legal_contract", key: "number", fill: { client_name: (d) => d.data.client_name } } },
@@ -113,7 +119,7 @@
         ? `предоставить полную видеофиксацию процессуальных действий, а также доказательства и основания привлечения к ответственности в отношении ${v.client_name} за период ${HBA.dateShort(v.act_date)} с ${v.time_from} по ${v.time_to}`
         : `предоставить информацию, указанную в адвокатском запросе, по делу ${v.client_name}`;
       return [{ title: "Уведомление сотруднику (игровая почта)", text:
-        `Здравствуйте, ${name}!\nУведомляю Вас о том, что Вам необходимо в срок до ${nextDay(v.date)} ${v.time} ${what} на личную электронную почту ${HBA.discordEmail(lawyer.discord) || "—"}, согласно адвокатскому запросу ${v.number}. ` +
+        `Здравствуйте, ${name}!\nУведомляю Вас о том, что Вам необходимо в срок до ${dueText(v)} ${what} на личную электронную почту ${HBA.discordEmail(lawyer.discord) || "—"}, согласно адвокатскому запросу ${v.number}. ` +
         `В случае не предоставления информации в срок Вы можете понести уголовное наказание, согласно Законодательству.//\n${lawyer.position || "Адвокат"} - ${lawyer.full_name}` }];
     },
     render(v, lawyer, { e, images }) {
@@ -157,7 +163,7 @@
       <div class="ttl">Адвокатский запрос от ${date}.<br>О предоставлении запрашиваемой информации</div>
       <p class="lead">Я, действующий ${position} штата Сан-Андреас ${e(lawyer.full_name)}, руководствуясь действующей Конституцией Штата Сан-Андреас, а также другими нормативно-правовыми актами Штата Сан-Андреас, заявляю:</p>
       <p class="sec"><b>Section 1.</b> <i>Резолюция.</i>&nbsp; На основании заключенного договора ${e(v.contract)} об оказании юридической помощи гражданину ${client} Настоящим адвокатским запросом требую предоставить ${e(lawyer.full_name)} на электронную почту ${email} информацию указанную далее:${items.map((x, i) => `<br>${i + 1}. ${x}`).join("")}</p>
-      <p class="sec"><b>Section 2.</b> <i>Срок исполнения, причины отказа.</i>&nbsp; Согласно ст. 3.1 закона "Об адвокатуре и адвокатской деятельности в штате Сан-Андреас" срок ответа на текущий запрос составляет 1 день, в срок до ${e(nextDay(v.date))} ${e(v.time)}. Отказ в предоставлении сведений предусматривается только в случаях предусмотренных законом;</p>
+      <p class="sec"><b>Section 2.</b> <i>Срок исполнения, причины отказа.</i>&nbsp; Согласно ст. 3.1 закона "Об адвокатуре и адвокатской деятельности в штате Сан-Андреас" срок ответа на текущий запрос составляет 1 день, в срок до ${e(dueText(v))}. Отказ в предоставлении сведений предусматривается только в случаях предусмотренных законом;</p>
       <p class="sec"><b>Section 3.</b> <i>Ответственность.</i>&nbsp; ${to.join(" ")}</p>
       <p class="sec"><b>Section 4.</b> <i>Вступление в силу.</i>&nbsp; Настоящий запрос вступает в законную силу с момента его публикации.</p>
     </div>

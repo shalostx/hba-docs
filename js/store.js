@@ -44,7 +44,7 @@ window.Store = (() => {
       if (error) throw new Error(/row-level security|permission denied/i.test(error.message) ? "Недостаточно прав" : error.message);
       return data;
     };
-    const DOC_FIELDS = "id,template,title,created_at,updated_at,draft,user_id,client_id,case_id,period_from:data->>period_from,forum:data->>_forum,client:data->>client_name,person:data->>person_name,num:data->>number,contract:data->>contract,officer:data->>officer,people:data->people,date:data->>date,time:data->>time,answer:data->_answer,period_to:data->>period_to,preset:data->>preset,request_number:data->>request_number,request:data->>_request";
+    const DOC_FIELDS = "id,template,title,created_at,updated_at,draft,user_id,client_id,case_id,period_from:data->>period_from,forum:data->>_forum,client:data->>client_name,person:data->>person_name,num:data->>number,contract:data->>contract,officer:data->>officer,people:data->people,date:data->>date,time:data->>time,answer:data->_answer,period_to:data->>period_to,preset:data->>preset,request_number:data->>request_number,request:data->>_request,term:data->>_term";
     // все строки запроса: Supabase отдаёт не больше 1000 за раз
     const everything = async (query) => {
       const out = [];
@@ -210,7 +210,7 @@ window.Store = (() => {
   };
   const searchFields = (d) => ({ ...d, forum: d.data?._forum || null, client: d.data?.client_name, person: d.data?.person_name, num: d.data?.number,
     contract: d.data?.contract, officer: d.data?.officer, people: d.data?.people, draft: !!d.draft,
-    date: d.data?.date, time: d.data?.time, answer: d.data?._answer || null, period_to: d.data?.period_to, preset: d.data?.preset, request_number: d.data?.request_number, request: d.data?._request || null,
+    date: d.data?.date, time: d.data?.time, answer: d.data?._answer || null, period_to: d.data?.period_to, preset: d.data?.preset, request_number: d.data?.request_number, request: d.data?._request || null, term: d.data?._term || null,
     client_id: d.client_id ?? null, case_id: d.case_id ?? null, period_from: d.data?.period_from });
   return {
     demo,
