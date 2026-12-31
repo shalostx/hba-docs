@@ -3,7 +3,7 @@
 window.ForumPost = (() => {
   const e = HBA.escape;
   const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
-  // BB-коды: [URL], обычные ссылки, [B] [I] [U] [S]. Остальное остаётся текстом
+  // BB-коды: [URL], обычные ссылки, [B] [I] [U] [S], [LEFT] [CENTER] [RIGHT]. Остальное остаётся текстом
   function bb(text) {
     let html = e(text).replace(/\[URL=(?:&#39;|&quot;)?(.*?)(?:&#39;|&quot;)?\]([\s\S]*?)\[\/URL\]|https?:\/\/[^\s<>[\]]+/gi, (all, url, label) => {
       if (label === undefined) { const tail = /(?:&quot;|&#39;|&gt;|[.,;:!?)»])*$/.exec(all)[0], u = all.slice(0, all.length - tail.length); return link(u, u) + tail; }
@@ -13,7 +13,8 @@ window.ForumPost = (() => {
       was = html;
       html = html.replace(/\[([BIUS])\]((?:(?!\[\1\])[\s\S])*?)\[\/\1\]/gi, (_, tag, x) => `<${tag.toLowerCase()}>${x}</${tag.toLowerCase()}>`);
     }
-    return html;
+    // выравнивание — отдельный блок; один перенос строки сразу после него форум не показывает
+    return html.replace(/\[(LEFT|CENTER|RIGHT)\]([\s\S]*?)\[\/\1\]\n?/gi, (_, side, x) => `<div style="text-align:${side.toLowerCase()}">${x}</div>`);
   }
   const html = (title, text) => `<div class="fpost"><div class="fp-title">${e(title)}</div>
     <div class="fp-msg"><div class="fp-user"><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="48"/><path d="M48 48a16 16 0 1 0 0-32 16 16 0 0 0 0 32Zm-30 30a30 24 0 0 1 60 0 48 48 0 0 1-60 0Z"/></svg><div><b>Ник на форуме</b><span>Пользователь</span></div></div>

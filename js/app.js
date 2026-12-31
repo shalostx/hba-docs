@@ -984,7 +984,7 @@
       t.fields.filter((f) => f.when).forEach((f) => {
         const show = !!f.when(v);
         form.querySelector(`[data-field="${f.name}"]`).hidden = !show;
-        form.querySelectorAll(`[data-field="${f.name}"] :is(input, select, button)`).forEach((el) => (el.disabled = !show));
+        form.querySelectorAll(`[data-field="${f.name}"] :is(input, select, textarea, button)`).forEach((el) => (el.disabled = !show));
         const list = form.querySelector(`[data-list="${f.name}"]`); if (list && show) list.renumber();
       });
       form.querySelectorAll("[data-sec]").forEach((x) => (x.hidden = ![...x.querySelectorAll("[data-field]")].some((y) => !y.hidden)));

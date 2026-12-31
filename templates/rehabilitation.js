@@ -35,6 +35,7 @@
   HBA.registerTemplate({
     id: "rehabilitation",
     output: "text",
+    forumPost: true, // превью в виде поста на форуме (js/forumpost.js)
     name: "Заявление о юридической реабилитации",
     description: "Заявление в суд о снятии судимостей: готовый текст для форума.",
     defaultMinGroup: "lawyer",
